@@ -1,6 +1,9 @@
 // 효과음은 전부 WebAudio로 합성한다.
 let ctx, master, noiseBuf, muted = false;
 const loops = {};
+const want = {}; let duck = 1; // 날숨을 듣는 동안 배경음을 낮춘다
+const DUCKED = ['city', 'flame'];
+export const audioContext = () => ctx;
 
 export function initAudio() {
   if (ctx) { ctx.resume(); return; }
@@ -30,8 +33,10 @@ function loop(name, buffer, type, freq, q) {
   loops[name] = g;
 }
 
-export function setLoop(name, v) {
-  const g = loops[name];
+export function setLoop(name, v) { want[name] = v; apply(name); }
+export function setDuck(on) { const d = on ? .3 : 1; if (d === duck) return; duck = d; DUCKED.forEach(apply); }
+function apply(name) {
+  const g = loops[name], v = (want[name] || 0) * (DUCKED.includes(name) ? duck : 1);
   if (g && g._v !== v) { g._v = v; g.gain.setTargetAtTime(v, ctx.currentTime, .06); }
 }
 
@@ -60,12 +65,14 @@ export const sfx = {
   lit: () => burst(1800, .25, .14),
   hiss: () => burst(5200, .5, .22, 'highpass'),
   snip: () => { burst(4600, .03, .5); tone(2600, 1800, .05, .2, 'square', .03); },
-  pop: () => { tone(900, 220, .06, .5); burst(2500, .02, .3); },
-  bubble: () => tone(170 + Math.random() * 160, 420 + Math.random() * 260, .07 + Math.random() * .05, .13),
-  cough: () => { for (const d of [0, .24]) { burst(620, .16, .8, 'bandpass', 1.4, d); tone(190, 95, .13, .22, 'sawtooth', d); } },
+  pull: () => burst(2100, .09, .1, 'bandpass', 2),
+  slip: () => { burst(3000, .05, .22); tone(520, 900, .04, .08); },
+  flip: () => { burst(1700, .05, .25); burst(900, .06, .18, 'bandpass', 1, .03); },
+  flick: () => { burst(2400, .025, .3); burst(1100, .05, .12, 'bandpass', 1, .02); },
+  insert: () => { burst(1300, .07, .2); burst(2600, .03, .3, 'bandpass', 2, .07); },
+  ready: () => { for (const d of [0, .16]) tone(150, 150, .09, .3, 'square', d); },
   tap: () => burst(1500, .04, .2),
   ui: () => tone(660, 880, .08, .15),
-  award: () => [523, 659, 784].forEach((f, i) => tone(f, f, .3, .12, 'triangle', i * .09)),
 };
 
 export function toggleMute() {

@@ -35,3 +35,7 @@ test('auto: 0.8초 미만으로 빨면 pulse', () => { const { run } = rig('auto
 test('auto: 길게 빨면 0.22초 뒤 줄기', () => { const { run } = rig('auto'); run(1.6, { drawing: true }); assert.equal(emitted(run(.2)), 0); assert.ok(emitted(run(3)) > .5); });
 test('auto: 계속 물고 있어도 가득 차면 내쉬고 다시 빤다', () => { const { run } = rig('auto'); const rs = run(8, { drawing: true }); assert.ok(emitted(rs) > .9); assert.ok(rs.at(-1).drew || rs.some((r, i) => i > 400 && r.drew)); });
 test('take()는 되삼킨 만큼 더한다', () => { const { l, run } = rig(); run(.6, { drawing: true }); const a = l.amount; l.take(.1); assert.ok(Math.abs(l.amount - a - .1) < 1e-9); l.take(5); assert.equal(l.amount, 1); });
+test('auto: 턱을 들고 있으면 머금고 기다리되 3초를 넘기지 않는다', () => {
+  const l = new Lungs({ mode: 'auto' }), step = (sec, o) => { let e = 0; for (let t = 0; t < sec; t += DT) e += l.update(DT, { drawing: false, breath: null, ...o }).emit; return e; };
+  step(1.6, { drawing: true }); assert.equal(step(2.5, { wait: true }), 0); assert.ok(step(2, { wait: true }) > 0);
+});

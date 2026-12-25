@@ -1,22 +1,17 @@
 // 실기기 날숨 시험 화면
 import * as THREE from '../vendor/three.js';
-import { calibrate, BreathDetector, PULSE_MAX } from './breath.js';
+import { BreathDetector, PULSE_MAX } from './breath.js';
+import { Calibrator } from './calibration.js';
 import { openMic } from './mic.js';
 
 const $ = (id) => document.getElementById(id);
 const stats = window.__breath = { long: 0, short: 0, recent: [], xrFrames: 0, endXR: () => renderer?.xr.getSession()?.end() };
-const STEPS = [
-  { phase: 'quiet', sec: 2, text: '조용히 계세요. 주변 소리를 재고 있어요.' },
-  { phase: 'ready', sec: 1.2, text: '곧 "후-" 하고 부세요.' },
-  { phase: 'blow', sec: 2, text: '지금! 담배 연기를 내뿜듯 "후-"' },
-  { phase: 'rest', sec: .8, text: '좋아요. 잠깐 멈추세요.' },
-];
-let ctx, mic, det, step = -1, t = 0, quiet = [], blow = [], last = 0, renderer, panel;
+let ctx, mic, det, cal, last = 0, renderer, panel;
 
 const state = (s) => { $('state').textContent = s; };
 const setPhase = (p) => { document.body.dataset.phase = p; };
 
-function begin() { step = 0; t = 0; quiet = []; blow = []; det = null; setPhase(STEPS[0].phase); state(STEPS[0].text); }
+function begin() { det = null; cal = new Calibrator(); setPhase(cal.phase); state(cal.text); }
 
 async function start() {
   $('start').disabled = true;
@@ -24,7 +19,7 @@ async function start() {
     if (!mic) {
       ctx ??= new AudioContext(); await ctx.resume();
       mic = await openMic(ctx);
-      mic.onlost = () => { mic = null; det = null; step = -1; setPhase('lost'); state('마이크가 끊겼어요. 다시 시작을 눌러 주세요.'); $('start').disabled = false; $('start').textContent = '다시 시작'; };
+      mic.onlost = () => { mic = null; det = cal = null; setPhase('lost'); state('마이크가 끊겼어요. 다시 시작을 눌러 주세요.'); $('start').disabled = false; $('start').textContent = '다시 시작'; };
     }
     begin();
   } catch (e) {
@@ -43,17 +38,12 @@ function tick(time) {
   const dt = Math.min(.1, Math.max(.001, (time - last) / 1000)); last = time;
   if (renderer?.xr.isPresenting) stats.xrFrames++;
   const level = mic ? mic.level() : 0; $('level').value = Math.min(1, Math.sqrt(level) * 1.6);
-  if (mic && step >= 0) {
-    const s = STEPS[step]; t += dt;
-    if (s.phase === 'quiet' && t > .3) quiet.push(level);
-    if (s.phase === 'blow' && t > .4) blow.push(level);
-    if (t >= s.sec) {
-      t = 0; step++;
-      if (step < STEPS.length) { setPhase(STEPS[step].phase); state(STEPS[step].text); } else {
-        step = -1; const cal = calibrate(quiet, blow); $('start').disabled = false; $('start').textContent = '감도 다시 맞추기';
-        if (cal.ok) { det = new BreathDetector(cal); setPhase('test'); state('준비됐어요. "후-"와 "훅"을 해 보세요.'); $('reset').disabled = false; } else { setPhase('unclear'); state('숨소리와 주변 소리가 구분되지 않아요. 더 조용한 곳에서 다시 맞춰 주세요.'); }
-      }
-    }
+  if (mic && cal) {
+    const before = cal.phase, r = cal.push(level, dt);
+    if (r) {
+      cal = null; $('start').disabled = false; $('start').textContent = '감도 다시 맞추기';
+      if (r.ok) { det = new BreathDetector(r); setPhase('test'); state('준비됐어요. "후-"와 "훅"을 해 보세요.'); $('reset').disabled = false; } else { setPhase('unclear'); state('숨소리와 주변 소리가 구분되지 않아요. 더 조용한 곳에서 다시 맞춰 주세요.'); }
+    } else if (cal.phase !== before) { setPhase(cal.phase); state(cal.text); }
   } else if (mic && det) {
     const r = det.push(level, dt);
     if (r.ended) {

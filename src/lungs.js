@@ -7,7 +7,7 @@ const HOLD = 6;            // 이만큼 숨이 안 잡히면 저절로 샌다
 const LEAK_RATE = .5;      // 새는 속도(양/초)
 const MISSES = 3;          // 연속으로 이만큼 놓치면 자동 날숨으로 바꾼다
 const PULSE_COST = .16;    // 도넛 하나에 쓰는 양
-const AUTO_WAIT = .22, AUTO_SHORT = .8;
+const AUTO_WAIT = .22, AUTO_SHORT = .8, AUTO_HOLD = 3;
 const EMPTY = .02;
 
 export class Lungs {
@@ -30,9 +30,9 @@ export class Lungs {
   }
   pulse(strength) { return { strength, amount: this.release(PULSE_COST) }; }
 
-  update(dt, { drawing, breath }) {
+  update(dt, { drawing, breath, wait = false }) {
     const out = { emit: 0, speed: 0, leak: false, pulse: null, switched: false, drew: false };
-    if (this.mode === 'mic') this.updateMic(dt, drawing, breath, out); else this.updateAuto(dt, drawing, out);
+    if (this.mode === 'mic') this.updateMic(dt, drawing, breath, out); else this.updateAuto(dt, drawing, wait, out);
     return out;
   }
 
@@ -63,9 +63,9 @@ export class Lungs {
     if (this.leaking) { out.leak = true; out.emit = this.release(LEAK_RATE * dt); out.speed = .1; }
   }
 
-  updateAuto(dt, drawing, out) {
+  updateAuto(dt, drawing, wait, out) {
     if (this.auto) {
-      if (this.auto.wait > 0) { this.auto.wait -= dt; return; }
+      if (this.auto.wait > 0) { if (wait && (this.hold += dt) < AUTO_HOLD) return; this.auto.wait -= dt; return; }
       if (this.auto.short) { out.pulse = this.pulse(.5); this.auto = null; this.amount = 0; return; }
       out.emit = this.release(this.auto.rate * dt); out.speed = .5;
       if (this.amount <= 0) this.auto = null;

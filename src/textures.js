@@ -111,18 +111,13 @@ export const tex = {
   },
 };
 
-// 가상의 담뱃갑 (실제 브랜드 아님)
-export function packTexture(name, sub, bg, fg, accent) {
-  return canvasTexture(256, 384, (g, w, h) => {
-    g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    g.fillStyle = accent; g.fillRect(0, h * .56, w, h * .035);
-    g.beginPath(); g.arc(w / 2, h * .27, 44, 0, 7); g.lineWidth = 7; g.strokeStyle = accent; g.stroke();
-    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `800 38px ${FONT}`; g.fillText('C', w / 2, h * .275);
-    g.font = `800 48px ${FONT}`; g.fillText(name, w / 2, h * .72, w - 24);
-    g.font = `500 22px ${FONT}`; g.fillText(sub, w / 2, h * .86, w - 24);
-  });
+// 원본 도안이 오기 전의 갑: 흰 바탕에 제품명만. 도안을 흉내 내지 않는다.
+export function drawName(g, name, x, y, w, h) {
+  g.fillStyle = '#f4f2ee'; g.fillRect(x, y, w, h); g.fillStyle = '#1c1a18'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const words = name.split(/ · | /), lines = words.length > 3 ? [words.slice(0, 2).join(' '), words.slice(2).join(' ')] : words, size = Math.min(w * .24, h * .16);
+  g.font = `800 ${size}px ${FONT}`; lines.forEach((t, i) => g.fillText(t, x + w / 2, y + h / 2 + (i - (lines.length - 1) / 2) * size * 1.25, w * .88));
 }
+export const nameTexture = (name, aspect) => canvasTexture(Math.round(400 * aspect), 400, (g, w, h) => drawName(g, name, 0, 0, w, h));
 
 export function labelTexture(text, { w = 256, h = 64, bg = '#1b1512', fg = '#f0dcb8', size = 34 } = {}) {
   return canvasTexture(w, h, (g) => {

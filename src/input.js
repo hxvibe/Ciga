@@ -5,6 +5,7 @@ const V = () => new THREE.Vector3();
 const PINCH_ON = .021, PINCH_OFF = .045;      // 엄지-검지 끝 거리(m)
 const SCISSOR_ON = .030, SCISSOR_OFF = .046;  // 검지-중지 끝 거리(m)
 const RELEASE_DELAY = .1;                     // 트래킹 떨림으로 놓치는 것 방지
+const FIST = .115;                            // 손목-중지 끝 거리. 이보다 가까우면 주먹 쥔 손
 const _a = V(), _b = V(), _q = new THREE.Quaternion();
 
 export class Hand {
@@ -15,6 +16,8 @@ export class Hand {
     this.pinch = false; this.pinchStart = false; this.pinchEnd = false; this.pinchOff = 0;
     this.scissor = false; this.scissorStart = false; this.scissorEnd = false; this.scissorOff = 0; this.wasSpread = false;
     this.item = null; this.grip = 'pinch'; this.stickY = 0;
+    this.wrist = V(); this.prevQ = new THREE.Quaternion(); this.angVel = V(); this.wristSpeed = 0; this.palm = V(); this.fist = false;
+    this.thumb = V(); this.thumbLocal = V(); this.prevThumb = V(); this.thumbSpeed = 0; this.rollT = 0;
 
     this.ctrl = renderer.xr.getController(i);
     this.gripSpace = renderer.xr.getControllerGrip(i);
@@ -42,16 +45,22 @@ export class Hand {
     }
     this.handModel.visible = this.isHand && ok;
     this.tracked = ok;
-    if (!ok) { this.lost += dt; this.fresh = true; this.vel.set(0, 0, 0); this.speed = 0; return; }
+    if (!ok) { this.lost += dt; this.fresh = true; this.vel.set(0, 0, 0); this.angVel.set(0, 0, 0); this.speed = this.wristSpeed = this.thumbSpeed = 0; return; }
     this.lost = 0;
-    if (this.fresh) { this.prev.copy(this.pos); this.fresh = false; }
+    this.thumbLocal.copy(this.thumb).sub(this.wrist).applyQuaternion(_q.copy(this.quat).invert()); // 손목이 움직여도 변하지 않는 엄지 위치
+    if (this.fresh) { this.prev.copy(this.pos); this.prevQ.copy(this.quat); this.prevThumb.copy(this.thumbLocal); this.fresh = false; }
     _a.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, .004));
     this.vel.lerp(_a, .5); this.speed = this.vel.length(); this.prev.copy(this.pos);
+    const inv = 1 / Math.max(dt, .004); this.thumbSpeed += (this.thumbLocal.distanceTo(this.prevThumb) * inv - this.thumbSpeed) * .6; this.prevThumb.copy(this.thumbLocal);
+    _q.copy(this.prevQ).invert().premultiply(this.quat); if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+    const w = Math.min(1, _q.w), ang = 2 * Math.acos(w), n = Math.sqrt(1 - w * w); _b.set(_q.x, _q.y, _q.z).multiplyScalar(n > 1e-5 ? ang / n * inv : 0);
+    this.angVel.lerp(_b, .5); this.wristSpeed = this.angVel.length(); this.prevQ.copy(this.quat);
   }
 
   readHand(j, dt) {
     const thumb = j['thumb-tip'].position, index = j['index-finger-tip'].position, middle = j['middle-finger-tip'].position;
-    this.quat.copy(j['wrist'].quaternion);
+    this.quat.copy(j['wrist'].quaternion); this.wrist.copy(j['wrist'].position); this.thumb.copy(thumb);
+    this.palm.copy(j['middle-finger-phalanx-proximal'].position); this.fist = middle.distanceTo(this.wrist) < FIST;
     this.dorsal.set(0, 1, 0).applyQuaternion(this.quat); // WebXR 관절: +Y=손등, -Z=손가락 방향
     this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
     this.pinchPos.addVectors(thumb, index).multiplyScalar(.5);
@@ -76,11 +85,11 @@ export class Hand {
 
   readController(src) {
     const g = this.gripSpace, s = src.handedness === 'left' ? -1 : 1, gp = src.gamepad;
-    this.quat.copy(g.quaternion);
+    this.quat.copy(g.quaternion); this.wrist.copy(g.position);
     this.dorsal.set(s, 0, 0).applyQuaternion(this.quat);
     this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
     this.pos.set(-s * .008, .012, -.055).applyQuaternion(this.quat).add(g.position);
-    this.pinchPos.copy(this.pos); this.poke.copy(this.pos);
+    this.pinchPos.copy(this.pos); this.poke.copy(this.pos); this.palm.copy(this.pos); this.thumb.copy(this.pos); this.fist = false;
     const v = Math.max(gp?.buttons[0]?.value || 0, gp?.buttons[1]?.value || 0);
     if (!this.pinch && v > .55) this.pinch = this.pinchStart = true;
     else if (this.pinch && v < .3) { this.pinch = false; this.pinchEnd = true; }
