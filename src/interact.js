@@ -161,7 +161,7 @@ export function createInteraction(ctx) {
       if (self.dragging?.hand === h) { if (h.pinchEnd || !h.pinch) endDrag(); continue; }
       if (it) { if (!holding(h)) release(h); }
       else if (h.wasHolding) { // 놓친 것으로 처리했지만 손이 아직 쥐고 있으면 다시 잡는다
-        const { it: w, grip } = h.wasHolding, grips = grip === 'scissor' ? h.scissor : h.pinch; if (w.state !== 'lips' || !grips) h.wasHolding = null; else if (itemDist(w, grip === 'scissor' ? h.scissorPos : h.pinchPos) < .045) { h.wasHolding = null; grab(w, h, grip); }
+        const { it: w, grip } = h.wasHolding, grips = grip === 'scissor' ? h.scissor : h.pinch; if (w.state !== 'lips' || !grips) h.wasHolding = null; else if (itemDist(w, grip === 'scissor' ? h.scissorPos : h.pinchPos) < .08) { h.wasHolding = null; grab(w, h, grip); }
       } else if (h.pinchStart) tryGrab(h);
       else if (h.scissorStart && !h.pinch) { let best = null, bd = .03; for (const s of ctx.items) if (s instanceof Stick && !['trash', 'pull'].includes(s.state)) { const x = itemDist(s, h.scissorPos); if (x < bd) { bd = x; best = s; } } if (best) grab(best, h, 'scissor'); }
       if (h.stickY) setY(station.position.y - h.stickY * dt * .35);
