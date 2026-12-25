@@ -1,8 +1,8 @@
 // 게임을 에뮬레이터에서 열고 손, 머리, 숨을 조종한다. 위치는 실제 게임이 읽은 손 위치를 보고 맞춘다.
 import { chromium, IWER, GL, url } from './_lib.mjs';
 
-export async function open({ mic = true, init = null } = {}) {
-  const b = await chromium.launch({ args: GL }), p = await b.newPage({ viewport: { width: 640, height: 400 } }); p.setDefaultTimeout(20000);
+export async function open({ mic = true, init = null, view = { width: 640, height: 400 } } = {}) {
+  const b = await chromium.launch({ args: GL }), p = await b.newPage({ viewport: view }); p.setDefaultTimeout(20000);
   const errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await p.addInitScript({ path: IWER });
   await p.addInitScript((mic) => {
@@ -19,8 +19,8 @@ export async function open({ mic = true, init = null } = {}) {
   return { b, p, errors };
 }
 
-export async function start({ mode = 'mr', input = 'hand', mic = true, prop = false, init = null, shelf = true } = {}) {
-  const { b, p, errors } = await open({ mic, init });
+export async function start({ mode = 'mr', input = 'hand', mic = true, prop = false, init = null, shelf = true, view } = {}) {
+  const { b, p, errors } = await open({ mic, init, view });
   if (prop) await p.check('#prop');
   if (mic) {
     await p.click('#mic');

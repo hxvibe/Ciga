@@ -94,7 +94,7 @@ export class Item {
 export class Smokable extends Item {
   constructor(product) {
     super('smoke'); this.product = product;
-    this.mouth = V(); this.tip = V(); this.heat = 0; this.draw = 0; this.smokeAcc = 0; this.press = 0; this.mouthD = 9;
+    this.mouth = V(); this.tip = V(); this.heat = 0; this.draw = 0; this.press = 0; this.mouthD = 9;
   }
 }
 
@@ -119,7 +119,7 @@ export class Stick extends Smokable {
   get spent() { return this.comb.spent || (this.heated && this.used); }
   get ready() { return this.lit && this.cut; }
   get smoke() { return this.product.smoke; }
-  get smolder() { return this.lit ? 16 : 0; }
+  get smolder() { return this.lit; } // 끝에서 저절로 연기가 난다
   get lying() { return this.r; }
   get burnZ() { return this.comb.left * MM; }
   snip() { this.cut = true; this.cap.visible = false; this.mouth.z = 0; }

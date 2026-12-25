@@ -23,6 +23,13 @@ function speckle(g, w, h, n, colors, size) {
   }
 }
 
+function dataTexture(data, w, h) { const t = new THREE.DataTexture(data, w, h); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
+// 이음매 없는 잡음 (0~1). 가로 fx칸, 세로 fy칸에서 시작해 네 번 잘게 쪼갠다
+function tileNoise(seed) {
+  const R = new Float32Array(4096); let q = seed * 7919 + 1; for (let i = 0; i < 4096; i++) R[i] = (q = (q * 16807) % 2147483647) / 2147483647; const at = (x, y, w, h, o) => R[((x % w) * 131 + (y % h) * 977 + o * 517 + 13) & 4095];
+  return (u, v, fx, fy) => { let s = 0, amp = .5; for (let o = 0; o < 4; o++, amp *= .5) { const w = fx << o, h = fy << o, x = ((u % 1 + 1) % 1) * w, y = ((v % 1 + 1) % 1) * h, i = x | 0, j = y | 0; let a = x - i, b = y - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); s += amp * ((at(i, j, w, h, o) * (1 - a) + at(i + 1, j, w, h, o) * a) * (1 - b) + (at(i, j + 1, w, h, o) * (1 - a) + at(i + 1, j + 1, w, h, o) * a) * b); } return s / .9375; };
+}
+
 export const tex = {
   paper: () => canvasTexture(64, 256, (g, w, h) => {
     g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h);
@@ -79,35 +86,24 @@ export const tex = {
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.3, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   }),
-  // 연기 한 덩이: 노이즈로 가장자리를 뜯어낸 부드러운 원
+  // 연기 한 덩이. rg: 울퉁불퉁한 겉면의 방향, b: 잔결, a: 가운데가 진한 정도
   puff: () => {
-    const N = 128, data = new Uint8Array(N * N * 4);
-    const grid = Array.from({ length: 4 }, (_, o) => {
-      const n = 4 << o; return { n, v: Float32Array.from({ length: (n + 1) * (n + 1) }, Math.random) };
-    });
-    const noise = (u, v) => {
-      let s = 0, amp = .5;
-      for (const { n, v: a } of grid) {
-        const x = u * n, y = v * n, i = Math.min(n - 1, x | 0), j = Math.min(n - 1, y | 0);
-        let fx = x - i, fy = y - j; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-        const q = (p, r) => a[r * (n + 1) + p];
-        s += amp * ((q(i, j) * (1 - fx) + q(i + 1, j) * fx) * (1 - fy) + (q(i, j + 1) * (1 - fx) + q(i + 1, j + 1) * fx) * fy);
-        amp *= .5;
-      }
-      return s;
-    };
+    const N = 128, data = new Uint8Array(N * N * 4), f = tileNoise(5), g = tileNoise(9), H = (x, y) => f(x / N, y / N, 4, 4);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const u = (x + .5) / N, v = (y + .5) / N, r = Math.hypot(u - .5, v - .5) * 2;
-      const n = noise(u, v);
-      const fall = Math.max(0, 1 - r); // 가장자리는 반드시 0
-      const a = Math.max(0, Math.min(1, fall * (0.35 + n * 1.7) - 0.06));
-      const k = (y * N + x) * 4;
-      data[k] = data[k + 1] = data[k + 2] = 255 * (0.72 + n * .3);
-      data[k + 3] = 255 * a * a * (3 - 2 * a);
+      const u = (x + .5) / N * 2 - 1, v = (y + .5) / N * 2 - 1, r2 = u * u + v * v, h = H(x, y), k = (y * N + x) * 4, fall = Math.max(0, 1 - r2);
+      data[k] = 128 + 127 * Math.max(-1, Math.min(1, u * .75 - (H(x + 2, y) - H(x - 2, y)) * 2.2)); data[k + 1] = 128 + 127 * Math.max(-1, Math.min(1, v * .75 - (H(x, y + 2) - H(x, y - 2)) * 2.2));
+      data[k + 2] = 255 * g(x / N, y / N, 6, 4); data[k + 3] = 255 * Math.max(0, Math.min(1, fall * fall * (.35 + 1.25 * h)));
     }
-    const t = new THREE.DataTexture(data, N, N);
-    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
-    return t;
+    return dataTexture(data, N, N);
+  },
+  // 막에 새겨지는 가는 결: 가로로 촘촘하고 세로(흐름 방향)로 길다. 이음매 없이 되풀이된다
+  grain: () => {
+    const W = 256, H = 128, data = new Uint8Array(W * H * 4), a = tileNoise(3), b = tileNoise(11);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = x / W, v = y / H, n = .5 * a(u, v, 8, 3) + .3 * (1 - Math.abs(2 * b(u, v, 14, 3) - 1)) + .28 * (1 - Math.abs(2 * a(u, v, 30, 4) - 1)) ** 3, k = (y * W + x) * 4;
+      data[k] = data[k + 1] = data[k + 2] = 255 * Math.max(0, Math.min(1, (n - .22) * 1.5)); data[k + 3] = 255;
+    }
+    const t = dataTexture(data, W, H); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
   },
 };
 

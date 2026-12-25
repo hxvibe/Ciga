@@ -1,11 +1,13 @@
 // 손(핸드트래킹)과 컨트롤러를 같은 형태의 상태로 통일한다.
 import * as THREE from '../vendor/three.js';
+import { FingerCaps, fitBones, RADII } from './handfit.js';
 
 const V = () => new THREE.Vector3();
 const PINCH_ON = .021, PINCH_OFF = .045;      // 엄지-검지 끝 거리(m)
 const SCISSOR_ON = .030, SCISSOR_OFF = .046;  // 검지-중지 끝 거리(m)
 const RELEASE_DELAY = .1;                     // 트래킹 떨림으로 놓치는 것 방지
 const FIST = .115;                            // 손목-중지 끝 거리. 이보다 가까우면 주먹 쥔 손
+const FINGERS = Object.keys(RADII);
 const _a = V(), _b = V(), _q = new THREE.Quaternion();
 
 export class Hand {
@@ -18,6 +20,8 @@ export class Hand {
     this.item = null; this.grip = 'pinch'; this.stickY = 0;
     this.wrist = V(); this.prevQ = new THREE.Quaternion(); this.angVel = V(); this.wristSpeed = 0; this.palm = V(); this.fist = false;
     this.thumb = V(); this.thumbLocal = V(); this.prevThumb = V(); this.thumbSpeed = 0; this.rollStep = 0; // rollStep: 이번 장면에서 손목이 비틀린 각도
+
+    this.fingers = new FingerCaps(); this.caps = null; // 손가락 마디 (연기가 부딪힌다). 컨트롤러면 null
 
     this.ctrl = renderer.xr.getController(i);
     this.gripSpace = renderer.xr.getControllerGrip(i);
@@ -44,7 +48,7 @@ export class Hand {
       if (ok) this.readController(src);
     }
     this.handModel.visible = this.isHand && ok;
-    this.tracked = ok;
+    this.tracked = ok; this.shape(ok && this.isHand && FINGERS.every((n) => j[n]?.visible), j, dt);
     if (!ok) { this.lost += dt; this.fresh = true; this.vel.set(0, 0, 0); this.angVel.set(0, 0, 0); this.speed = this.wristSpeed = this.thumbSpeed = 0; return; }
     this.lost = 0;
     this.thumbLocal.copy(this.thumb).sub(this.wrist).applyQuaternion(_q.copy(this.quat).invert()); // 손목이 움직여도 변하지 않는 엄지 위치
@@ -55,6 +59,13 @@ export class Hand {
     _q.copy(this.prevQ).invert().premultiply(this.quat); if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
     const w = Math.min(1, _q.w), ang = 2 * Math.acos(w), n = Math.sqrt(1 - w * w); _b.set(_q.x, _q.y, _q.z).multiplyScalar(n > 1e-5 ? ang / n * inv : 0);
     this.rollStep = _b.dot(this.fwd) * Math.max(dt, .004); this.angVel.lerp(_b, .5); this.wristSpeed = this.angVel.length(); this.prevQ.copy(this.quat);
+  }
+
+  // 손 모델의 굵기를 실제 손에 맞추고 손가락 마디 위치를 읽는다
+  shape(ok, j, dt) {
+    if (!ok) { this.fingers.reset(); this.caps = null; return; }
+    if (!this.bones?.length) this.handModel.traverse((m) => { if (m.isSkinnedMesh) this.bones = m.skeleton.bones; });
+    if (this.bones) fitBones(this.bones, j); this.caps = this.fingers.update(j, dt);
   }
 
   readHand(j, dt) {

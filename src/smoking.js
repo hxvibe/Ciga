@@ -34,7 +34,7 @@ export function createSmoking(ctx, hold) {
         if (it.heat >= 1) { if (it.cut) light(it); else { it.heat = .9; say('먼저 시가 머리를 커터로 자르세요.'); } }
       }
       const full = it.burn?.(dt, T); if (it instanceof Stick && it.state !== 'pull') ash(it, dt, full);
-      if (it.smolder && it.state !== 'trash') { it.smokeAcc += it.smolder * dt * (it.draw > .3 ? .5 : 1); while (it.smokeAcc > 1) { it.smokeAcc--; smoke.wisp(it.world(a.set(0, 0, it.burnZ), b), it.r > .006 ? 1.4 : 1); } }
+      if (it.smolder && it.state !== 'trash') { it.world(a.set(0, 0, it.burnZ), b); smoke.sheets.emit(it, b.x, b.y, b.z, (it.r > .006 ? 1.5 : 1) * (it.draw > .3 ? .7 : 1), dt); }
     }
     const dv = tools.device; if (dv.changed) { if (dv.changed === 'ready') { sfx.ready(); dv.hand?.buzz(1, 200); say('준비됐어요. 입에 대고 피우세요.'); } if (dv.changed === 'done') { sfx.ready(); dv.hand?.buzz(1, 400); say('다 피웠어요. 스틱을 빼서 버리세요.'); } dv.changed = null; }
   }
@@ -88,9 +88,15 @@ export function createSmoking(ctx, hold) {
     if (out.pulse) { const s = pulseStyle(out.pulse); self.lastPulse = s; if (s === 'ghost') smoke.addBall(c, a, k); else smoke.addRing(c, a, { k, small: s === 'smallRing' }); }
     if (out.emit > 0) {
       strength += (out.speed - strength) * Math.min(1, dt * 10); self.style = out.leak ? 'leak' : exhaleStyle({ strength, pitchDeg: pitch, aimsAtTray: aims() });
-      acc += out.emit * 125 * k.vol * (out.leak ? .3 : self.style === 'waterfall' ? .7 : 1); while (acc >= 1) { acc--; puff(self.style); }
+      acc += out.emit * 62 * k.vol * (out.leak ? .3 : self.style === 'waterfall' ? .7 : 1); while (acc >= 1) { acc--; puff(self.style); } film(dt, self.style);
     } else strength = 0;
     setLoop('exhale', out.emit > 0 && lungs.mode === 'auto' ? .12 : 0);
+  }
+  // 입이나 코에서 나오는 얇은 막. 새어 나오는 연기는 입자로만 그린다
+  function film(dt, style) {
+    const f = Math.max(.15, strength), sheets = smoke.sheets; if (style === 'plain') return sheets.blow('mouth', c, a, k, f, 1, dt); if (style === 'waterfall') return sheets.blow('pour', c, a, k, f, 1, dt, { to: aim }); if (style === 'leak') return;
+    for (const s of [-1, 1]) { d.copy(head.mouth).addScaledVector(up, .028).addScaledVector(head.fwd, .012).addScaledVector(side, s * .008); b.copy(head.fwd).multiplyScalar(.45).addScaledVector(up, -.8).addScaledVector(side, s * .28).normalize(); sheets.blow(s < 0 ? 'noseL' : 'noseR', d, b, k, f * .8, .45, dt); }
+    if (style !== 'nose') for (const s of [-1, 1]) { d.copy(c).addScaledVector(side, s * .02); b.copy(a).multiplyScalar(.55).addScaledVector(side, s * .85).addScaledVector(up, .1).normalize(); sheets.blow(s < 0 ? 'sideL' : 'sideR', d, b, k, f, .6, dt); }
   }
   function puff(style) {
     const f = Math.max(.15, strength), j = Math.random() * .02, s = Math.random() < .5 ? 1 : -1;
@@ -122,7 +128,7 @@ export function createSmoking(ctx, hold) {
     setMode(m) { Object.assign(lungs, new Lungs({ mode: m })); quiet = acc = strength = 0; ignore = false; self.french = false; },
     update(dt) {
       T += dt; cutter(); breathe(dt); fire(dt); moveAsh(dt);
-      movers.length = 0; for (const h of hands) if (h.tracked) movers.push({ pos: h.palm, vel: h.vel, speed: h.speed, tip: h.poke }); smoke.update(dt, movers);
+      movers.length = 0; for (const h of hands) if (h.tracked) movers.push({ pos: h.palm, vel: h.vel, speed: h.speed, tip: h.poke, caps: h.caps }); smoke.follow(head); smoke.update(dt, movers);
     },
   });
 }

@@ -47,3 +47,26 @@ test('깔린 연기 속으로 손을 빠르게 넣어도 다 흩어지지 않고
   s.update(DT, [hand(V(0, .95, -.4), V(0, .6, 0))]); assert.equal(s.vortices.length, 1, `${s.p.filter((p) => p.floor).length}`);
 });
 test('손바닥이 트레이 위 12cm에 있어도 훑어 올리면 소용돌이가 된다', () => { const s = new Smoke(); s.tray = tray(); for (let i = 0; i < 90; i++) { s.pour(V(0, 1.2, -.35), V(0, -1, -.1).normalize(), K); s.update(DT, []); } run(s, .4); s.update(DT, [hand(V(0, 1.02, -.4), V(0, .6, 0))]); assert.equal(s.vortices.length, 1); });
+const finger = (ax, ay, az, bx, by, bz, r = .01, v = [0, 0, 0]) => ({ ax, ay, az, bx, by, bz, ra: r, rb: r, vx: v[0], vy: v[1], vz: v[2] });
+const solid = (caps, vel = V(0, 0, 0)) => ({ pos: V(9, 9, 9), vel, speed: vel.length(), tip: V(9, 9, 9), caps });
+const palmCaps = (z) => [-.06, -.03, 0, .03, .06].map((x) => finger(x, 1.3, z, x, 1.5, z, .022));
+test('내쉰 연기는 앞을 막은 손바닥을 뚫지 않는다', () => {
+  const s = new Smoke(), h = [solid(palmCaps(-.25))]; for (let i = 0; i < 120; i++) { s.exhale(M, F, K, .7); s.update(DT, h); }
+  const cover = s.p.filter((p) => Math.abs(p.x) < .05 && p.y > 1.32 && p.y < 1.48); assert.ok(cover.filter((p) => p.z < -.28).length < cover.length * .08, `${cover.filter((p) => p.z < -.28).length}/${cover.length}`);
+  for (const p of s.p) for (const c of h[0].caps) if (p.y > c.ay && p.y < c.by) assert.ok(Math.hypot(p.x - c.ax, p.z - c.az) > .0215);
+});
+test('손이 지나간 자리의 연기가 끌려간다', () => {
+  const mean = (sweep) => { const s = new Smoke(); for (let i = 0; i < 60; i++) { s.exhale(M, F, K, .3); s.update(DT, []); } const x0 = s.p.reduce((a, p) => a + p.x, 0) / s.p.length; for (let i = 0; i < 30; i++) { const x = -.15 + i * .01; s.update(DT, sweep ? [solid([-.35, -.3, -.25, -.2, -.15, -.1].map((z) => finger(x, 1.3, z, x, 1.5, z, .02, [.72, 0, 0])), V(.72, 0, 0))] : []); } return s.p.reduce((a, p) => a + p.x, 0) / s.p.length - x0; };
+  assert.ok(mean(true) > mean(false) + .04, `${mean(true)} ${mean(false)}`);
+});
+test('손가락 하나가 스치면 도넛이 휘고, 손바닥에 부딪히면 흩어진다', () => {
+  const s = new Smoke(), r = s.addRing(M, F, { k: K }); run(s, .8); const y = r.pos.y + r.radius, z0 = r.pos.z; s.update(DT, [solid([finger(0, y, z0, 0, y + .08, z0, .008)])]); assert.ok(s.rings.includes(r));
+  for (const p of s.p) if (p.y > y) assert.ok(Math.hypot(p.x, p.z - z0) > .0105); const z = r.pos.z - .1; run(s, 1.2, [solid(palmCaps(z))]); assert.ok(!s.rings.includes(r));
+});
+test('연기 속은 위쪽보다 아래쪽이 어둡다', () => { const s = new Smoke(); for (let i = 0; i < 160; i++) { s.exhale(M, F, K, .15); s.update(DT, []); } const L = [...s.p].sort((a, b) => a.y - b.y), n = L.length / 4 | 0, m = (q) => q.reduce((a, p) => a + p.shade, 0) / q.length; assert.ok(m(L.slice(0, n)) < m(L.slice(-n)) - .05, `${m(L.slice(0, n))} ${m(L.slice(-n))}`); });
+const film = (s, key) => s.sheets.strands.filter((q) => q.key === key), dots = (s, key) => film(s, key).flatMap((q) => q.rows.flatMap((r) => r.pts));
+test('도넛은 이음매 없이 닫힌 막이고 고리를 따라간다', () => { const s = new Smoke(), r = s.addRing(M, F, { k: K }); run(s, .8); const P = film(s, r)[0].rows.flatMap((q) => q.pts); assert.ok(P.length > 100); for (const p of P) { const d = Math.hypot(Math.hypot(p.x - r.pos.x, p.y - r.pos.y) - r.radius, p.z - r.pos.z); assert.ok(d < .014, `${d}`); } assert.ok(film(s, r).every((q) => q.closed)); });
+test('손가락에 닿은 도넛 막은 손가락을 피해 휜다', () => { const s = new Smoke(), r = s.addRing(M, F, { k: K }); run(s, .8); const y = r.pos.y + r.radius, z = r.pos.z; s.update(DT, [solid([finger(0, y, z, 0, y + .08, z, .008)])]); for (const p of dots(s, r)) if (p.y > y) assert.ok(Math.hypot(p.x, p.z - z) > .0085); });
+test('깨진 도넛은 막이 풀려 흩어지다 사라진다', () => { const s = new Smoke(), r = s.addRing(M, F, { k: K }); run(s, .6); s.breakRing(r); run(s, .5); const P = dots(s, r), d = P.map((p) => Math.abs(Math.hypot(p.x - r.pos.x, p.y - r.pos.y) - r.radius)); assert.ok(P.length > 100); assert.ok(Math.max(...d) > .015); run(s, 3); assert.equal(dots(s, r).length, 0); });
+test('폭포는 막으로 흘러내려 트레이 위에 퍼진다', () => { const s = new Smoke(); s.tray = tray(); for (let i = 0; i < 110; i++) { s.sheets.blow('pour', V(0, 1.2, -.35), V(0, -.9, -.4).normalize(), K, .5, 1, DT, { to: V(0, .9, -.45) }); s.update(DT, []); } run(s, .8); const P = dots(s, 'pour'), low = P.filter((p) => p.y < .92); assert.ok(P.every((p) => p.y > .9 || Math.abs(p.x) > .46 || Math.abs(p.z + .4) > .2)); assert.ok(low.length > P.length * .3, `${low.length}/${P.length}`); assert.ok(Math.max(...low.map((p) => p.x)) - Math.min(...low.map((p) => p.x)) > .15); });
+test('덩어리와 소용돌이도 막으로 보이고, 끝나면 남지 않는다', () => { const s = new Smoke(); s.tray = tray(); const ball = s.addBall(M, F, K); run(s, .4); assert.ok(dots(s, ball).length > 50); s.swallow(ball, M); run(s, .6); assert.equal(dots(s, ball).length, 0); for (let i = 0; i < 90; i++) { s.pour(V(0, 1.2, -.35), V(0, -1, -.1).normalize(), K); s.update(DT, []); } run(s, .4); s.update(DT, [hand(V(0, .94, -.4), V(0, .6, 0))]); run(s, 1); const v = s.vortices[0], P = dots(s, v); assert.ok(Math.max(...P.map((p) => p.y)) > 1.05); run(s, 8); assert.equal(s.sheets.strands.length, 0); });

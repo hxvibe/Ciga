@@ -93,7 +93,7 @@ function preview() { const s = Math.sin(time * .16) * .1, wide = Math.max(1, 1.0
 function landing() { mode = null; placed = false; look(); shelf.folded = false; station.position.set(0, .82, 0); station.rotation.y = 0; world.position.set(0, 0, .5); world.rotation.y = 0; station.updateMatrixWorld(true); }
 function look() {
   const mr = mode === 'mr'; world.visible = !mr; station.table.visible = !mr; scene.environmentIntensity = mr ? .75 : .32; hemi.intensity = mr ? 1.3 : .35; key.intensity = mr ? 1.5 : .7;
-  smoke.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); handMeshes.forEach(styleHand); setLoop('city', mode === 'vr' ? .5 : 0);
+  smoke.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); smoke.sheets.material.uniforms.tint.value.set(mr ? 0xeef0f5 : 0xc3c9d6); handMeshes.forEach(styleHand); setLoop('city', mode === 'vr' ? .5 : 0);
 }
 
 const phase = (p, text) => { document.body.dataset.phase = p; $('breath').textContent = text; };
@@ -132,7 +132,7 @@ new ResizeObserver(resize).observe($('view')); resize(); landing(); renderer.set
 // 자동 시험과 문제 확인용
 const byId = (id) => products.find((p) => p.id === id); smoking.kind = (id) => smoking.use(byId(id));
 window.__ciga = {
-  endXR: () => renderer.xr.getSession()?.end(), refSpace: () => renderer.xr.getReferenceSpace(),
+  camera: () => renderer.xr.getCamera(), scene, THREE, endXR: () => renderer.xr.getSession()?.end(), refSpace: () => renderer.xr.getReferenceSpace(),
   placeForTest(id) { const p = new Pack(byId(id)); ctx.items.push(p); station.add(p.group); p.group.position.set(-.3, .02, -.12); p.group.updateMatrixWorld(true); const f = shelf.folded; shelf.folded = true; hold.placePack(p); shelf.folded = f; return p; },
   station, shelf, hands, head, smoke, lungs, hold, smoking, products, V3: THREE.Vector3, Q4: THREE.Quaternion, ASH: ASH.pos, info: renderer.info, ctx,
   get tools() { return ctx.tools; }, get items() { return ctx.items; }, get mode() { return mode; }, get placed() { return placed; }, get frames() { return frames; }, get time() { return time; }, get dt() { return dt; }, get notice() { return noticeT > 0 ? notice : ''; },

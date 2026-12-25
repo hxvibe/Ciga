@@ -26,12 +26,17 @@ https 주소로 배포한 뒤 Quest 브라우저에서 엽니다. 빌드가 필�
 
 기술 14가지는 트레이 왼쪽 카드에서 넘겨 볼 수 있습니다.
 
+## 연기와 손
+- 연기는 얼굴 앞 약 1m 공간의 공기 흐름(`src/air.js`)을 타는 얇은 막(`src/sheet.js`)입니다. 막은 비스듬히 볼수록 진하고, 늘어날수록 옅어집니다. 입자(`src/smoke.js`)는 둘레의 옅은 안개입니다.
+- 손가락 마디마다 부딪힘이 있어 연기가 비껴 가고, 손을 저으면 공기가 따라옵니다.
+- MR에서는 손 모양대로 뒤쪽 물체를 가립니다. 헤드셋이 잰 관절 두께에 맞춰 손 모델의 굵기를 바꿉니다(`src/handfit.js`). 손목 위 팔은 가리지 않습니다.
+
 ## 제품과 도안
 제품 목록은 `src/products.js`에 있습니다. 도안은 `assets/products/<제품 id>/`에 `front`, `back`, `side`, `stick` 이름의 png, jpg, webp로 넣고 `node tools/index-art.mjs`를 실행합니다. 도안이 없는 제품은 흰 갑에 이름만 나옵니다. 저장소가 공개인 동안 도안 폴더는 커밋되지 않습니다.
 
 규격을 받지 못한 제품은 형태별 임시 크기를 씁니다(`sizeSource: 'provisional'`).
 
 ## 시험
-- `npm run test:unit`: 호흡, 기술, 연소, 연기
+- `npm run test:unit`: 호흡, 기술, 연소, 연기, 공기 흐름, 손 맞춤
 - `npm run test:xr`: Quest 3 에뮬레이터에서 전 과정. `npm run test:xr shelf`처럼 골라 실행할 수 있습니다.
 - `breath-test.html`: 실제 기기에서 날숨 감지만 확인하는 화면
