@@ -121,12 +121,12 @@ test('지속 소음은 10초 안에 배경으로 받아들인다', () => { const
 **Files:** Create `tools/import-products.mjs`, `src/products.js`, `src/products.data.json`, `tests/unit/products.test.mjs`, `tests/unit/fixtures/products.csv`, `tests/xr/products.mjs`. Modify `src/items.js`, `src/main.js`, `src/textures.js`, `.gitignore`(`assets/products/` 추가)
 
 **Interfaces:**
-- Consumes: 사용자가 준 식약처 465개 제품 파일(CSV로 바꿔 넣음). 파일이 오기 전에는 시험용 `products.csv` 12줄로 만든다.
+- Consumes: 스펙의 브랜드 43개(브랜드마다 대표 제품 하나, 함량과 규격은 임시값). 세부 목록 CSV가 오면 같은 브랜드 아래에 더한다. 가져오기 시험은 `products.csv` 12줄로 한다.
 - Produces: `parseProducts(csv) -> { products: Product[], rejected: { line, reason }[] }`, `validateProducts(list) -> string[]`, `enabledProducts() -> Product[]`, `brands() -> { name, count }[]`
-- Produces: `Product { id, name, brand, maker, form: 'stick' | 'slim' | 'superslim' | 'mini' | 'heated' | 'cigarillo' | 'cigar' | 'roll' | 'pipe' | 'hookah', formSource: 'given' | 'guessed', size: { len, dia, filter }, sizeSource: 'measured' | 'provisional', tar, nicotine, capsule: boolean, minutes, smoke: { size, alpha, speed, vol }, enabled }`. 길이는 mm, 함량은 mg
+- Produces: `Product { id, name, brand, maker, form: 'stick' | 'slim' | 'superslim' | 'mini' | 'heated' | 'cigarillo' | 'cigar' | 'roll' | 'pipe' | 'hookah', formSource: 'given' | 'guessed', size: { len, dia, filter }, sizeSource: 'measured' | 'provisional', status: 'selling' | 'dutyfree' | 'discontinued', tar: number | null, nicotine: number | null, capsule: boolean, minutes, smoke: { size, alpha, speed, vol }, enabled }`. 길이는 mm, 함량은 mg
 - Produces: `loadArt(product, 'shelf' | 'full') -> Promise<{ pack: Texture, stick: Texture | null, isArt: boolean }>`. `assets/products/<id>/pack.*`, `stick.*`를 찾는다.
 
-- [ ] **Step 1: 실패하는 시험.** 모든 줄이 `products` 아니면 `rejected`에 들어감(조용히 사라지는 줄 없음). id가 겹치지 않고, 다시 가져와도 같은 제품은 같은 id. 크기가 0 이하이거나 `filter >= len`이면 오류. 단종 4종과 릴 솔리드 스틱은 `enabled: false`. 롤링·파이프·물담배는 `enabled: false`. 타르가 높을수록 `smoke.alpha`가 크고 .5~1.4 사이. 형태를 이름으로 짐작한 제품은 `formSource: 'guessed'`. 화면 시험(XR 세션 없이 첫 화면 미리보기로): 도안이 없거나 깨진 파일이면 `isArt === false`이고 제품명이 나오며 멈추지 않음.
+- [ ] **Step 1: 실패하는 시험.** 모든 줄이 `products` 아니면 `rejected`에 들어감(조용히 사라지는 줄 없음). id가 겹치지 않고, 다시 가져와도 같은 제품은 같은 id. 크기가 0 이하이거나 `filter >= len`이면 오류. 스펙의 브랜드 43개가 모두 있고 단종 19개는 `status: 'discontinued'`이면서 `enabled: true`. 피스·호프·하이라이트·echo는 없음. 롤링·파이프·물담배는 `enabled: false`. 타르가 높을수록 `smoke.alpha`가 크고 .5~1.4 사이. 형태를 이름으로 짐작한 제품은 `formSource: 'guessed'`. 화면 시험(XR 세션 없이 첫 화면 미리보기로): 도안이 없거나 깨진 파일이면 `isArt === false`이고 제품명이 나오며 멈추지 않음.
 - [ ] **Step 2:** `npm run test:unit`, `npm run test:xr` → FAIL
 - [ ] **Step 3: 구현.** 초안의 `KINDS`와 가상 상표 텍스처(`packTexture`의 원형 로고 포함)를 지운다. 형태별 임시 규격: 일반 84×7.8/25, 슬림 84×7/27, 초슬림 100×5.4/30, 짧은 것 70×7.8/21, 가열식 스틱 45×7.2/33, 시가릴로 95×9/0, 시가 130×17/0. 가져오기 끝에 전체, 제외, 짐작한 제품 수를 출력한다.
 - [ ] **Step 4:** PASS 확인. 실제 파일이 왔다면 가져온 수와 제외한 수의 합이 원본 줄 수와 같은지 확인하고, 짐작한 형태의 목록을 사용자에게 보여 고친다.
@@ -138,10 +138,10 @@ test('지속 소음은 10초 안에 배경으로 받아들인다', () => { const
 
 **Interfaces:**
 - Consumes: `enabledProducts()`, `brands()`, `loadArt`
-- Produces: `shelfPage(products, { brand: string | null, page }) -> { items: Product[], page, pages }`(한 면 50개, 범위를 벗어난 page는 가장 가까운 면), `class Shelf extends Group`, `shelf.target(point) -> { product } | { button } | null`, `shelf.folded: boolean`
+- Produces: `shelfPage(products, { brand: string | null, discontinued: boolean, page }) -> { items: Product[], page, pages }`(한 면 50개, 범위를 벗어난 page는 가장 가까운 면), `class Shelf extends Group`, `shelf.target(point) -> { product } | { button } | null`, `shelf.folded: boolean`
 - Produces: `class Pack extends Item { product, left: number }`, `station.placePack(pack) -> boolean`(4개가 차 있으면 false)
 
-- [ ] **Step 1: 실패하는 시험.** 모든 면을 넘기면 `enabledProducts()`가 빠짐없이 한 번씩 나옴. 브랜드를 고르면 그 브랜드만 나옴. 없는 면 번호를 줘도 빈 화면이 아님. XR: 갑을 집어 트레이에 놓고 한 개비를 뺄 수 있음. 다섯 번째 갑은 진열장으로 돌아가고 안내가 나옴. 진열장 쪽에서 놓으면 돌아감. 20번 넘긴 뒤 텍스처 수가 처음 두 면을 본 뒤보다 늘지 않음. 진열장이 보일 때도 드로콜 200 이하.
+- [ ] **Step 1: 실패하는 시험.** 모든 면을 넘기면 `enabledProducts()`가 빠짐없이 한 번씩 나옴. 브랜드를 고르면 그 브랜드만 나옴. "단종"을 고르면 단종 제품만 나옴. 없는 면 번호를 줘도 빈 화면이 아님. XR: 갑을 집어 트레이에 놓고 한 개비를 뺄 수 있음. 다섯 번째 갑은 진열장으로 돌아가고 안내가 나옴. 진열장 쪽에서 놓으면 돌아감. 20번 넘긴 뒤 텍스처 수가 처음 두 면을 본 뒤보다 늘지 않음. 진열장이 보일 때도 드로콜 200 이하.
 - [ ] **Step 2:** FAIL 확인
 - [ ] **Step 3: 구현.** 한 면의 갑 50개는 인스턴스 메시 하나와 2048px 텍스처 한 장으로 그린다. 큰 도안은 집은 갑에만 불러오고 최대 8개까지 둔다.
 - [ ] **Step 4:** PASS 확인. 화면을 찍어 제품명이 읽히는지 본다.
