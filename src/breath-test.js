@@ -1,12 +1,12 @@
 // 실기기 날숨 시험 화면
 import * as THREE from '../vendor/three.js';
-import { BreathDetector, PULSE_MAX } from './breath.js';
+import { BreathDetector, STEP } from './breath.js';
 import { Calibrator } from './calibration.js';
 import { openMic } from './mic.js';
 
 const $ = (id) => document.getElementById(id);
 const stats = window.__breath = { long: 0, short: 0, recent: [], xrFrames: 0, endXR: () => renderer?.xr.getSession()?.end() };
-let ctx, mic, det, cal, last = 0, renderer, panel;
+let ctx, mic, det, cal, level = 0, renderer, panel;
 
 const state = (s) => { $('state').textContent = s; };
 const setPhase = (p) => { document.body.dataset.phase = p; };
@@ -34,20 +34,19 @@ function showCounts() {
   $('recent').textContent = stats.recent.length ? stats.recent.map((r) => `${r.ms}ms·${r.peak}%`).join('   ') : '아직 없음';
 }
 
-function tick(time) {
-  const dt = Math.min(.1, Math.max(.001, (time - last) / 1000)); last = time;
+function tick() {
   if (renderer?.xr.isPresenting) stats.xrFrames++;
-  const level = mic ? mic.level() : 0; $('level').value = Math.min(1, Math.sqrt(level) * 1.6);
+  const heard = mic ? mic.read() : []; level = heard.at(-1) ?? level; $('level').value = Math.min(1, Math.sqrt(level) * 1.6);
   if (mic && cal) {
-    const before = cal.phase, r = cal.push(level, dt);
+    const before = cal.phase; let r = null; for (const lv of heard) if (!r) r = cal.push(lv, STEP);
     if (r) {
       cal = null; $('start').disabled = false; $('start').textContent = '감도 다시 맞추기';
       if (r.ok) { det = new BreathDetector(r); setPhase('test'); state('준비됐어요. "후-"와 "훅"을 해 보세요.'); $('reset').disabled = false; } else { setPhase('unclear'); state('숨소리와 주변 소리가 구분되지 않아요. 더 조용한 곳에서 다시 맞춰 주세요.'); }
     } else if (cal.phase !== before) { setPhase(cal.phase); state(cal.text); }
-  } else if (mic && det) {
-    const r = det.push(level, dt);
+  } else if (mic && det) for (const lv of heard) {
+    const r = det.push(lv, STEP);
     if (r.ended) {
-      const short = r.ended.duration <= PULSE_MAX; stats[short ? 'short' : 'long']++;
+      const { short } = r.ended; stats[short ? 'short' : 'long']++;
       stats.recent = [{ ms: Math.round(r.ended.duration * 1000), peak: Math.round(r.ended.peak * 100) }, ...stats.recent].slice(0, 10);
       state(short ? '"훅" 짧은 숨' : '"후-" 긴 숨'); showCounts();
     } else if (r.blowing) state('숨을 내쉬는 중…');
@@ -82,7 +81,7 @@ async function enterVR() {
 }
 function clear() { stats.long = stats.short = 0; stats.recent = []; showCounts(); }
 
-let raf; const loop = (time) => { raf = requestAnimationFrame(loop); tick(time); };
+let raf; const loop = () => { raf = requestAnimationFrame(loop); tick(); };
 const stopLoop = () => cancelAnimationFrame(raf);
 raf = requestAnimationFrame(loop);
 $('start').onclick = start; $('vr').onclick = enterVR; $('reset').onclick = clear;

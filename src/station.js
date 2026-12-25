@@ -88,7 +88,18 @@ export class Station extends THREE.Group {
     const g = new THREE.Group(); g.position.set(0, .275, -.262); g.rotation.x = -.14; this.add(g);
     this.add_(new THREE.RoundedBoxGeometry(.6, .31, .01, 3, .004), std({ color: 0x2a1910, roughness: .5 }), 0, 0, -.0065, g);
     this.add_(new THREE.PlaneGeometry(.58, .29), new THREE.MeshBasicMaterial({ map: this.btex, toneMapped: false }), 0, 0, 0, g);
+    this.buildGauge(g);
     for (const s of [1, -1]) this.add_(new THREE.CylinderGeometry(.005, .005, .28, 8), M.gold, s * .24, .13, -.285);
+  }
+  // 안내판 아래의 숨 막대. 마이크가 얼마나 듣는지, 방금 무엇으로 들었는지 보여 준다
+  buildGauge(g) {
+    const m = this.gauge = new THREE.Group(), flat = (c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false }), W = .25; m.position.set(-.14, -.118, .001); g.add(m); m.visible = false;
+    this.add_(new THREE.PlaneGeometry(W, .012), flat(0x3a2d22), 0, 0, 0, m); this.gFill = this.add_(new THREE.PlaneGeometry(W, .012).translate(W / 2, 0, 0), flat(0x9a6a34), -W / 2, 0, .0006, m); this.gMark = this.add_(new THREE.PlaneGeometry(.002, .02), flat(0xf7e6c8), 0, 0, .0012, m); this.gW = W;
+    const c = document.createElement('canvas'); c.width = 512; c.height = 64; this.nctx = c.getContext('2d'); this.ntex = new THREE.CanvasTexture(c); this.ntex.colorSpace = THREE.SRGBColorSpace; this.add_(new THREE.PlaneGeometry(.27, .03375), new THREE.MeshBasicMaterial({ map: this.ntex, toneMapped: false }), .275, 0, 0, m);
+  }
+  drawGauge(v) {
+    this.gauge.visible = !!v; if (!v) return; this.gFill.scale.x = Math.max(.001, v.fill); this.gFill.material.color.set(v.on ? 0xffb964 : 0x9a6a34); this.gMark.position.x = (v.mark - .5) * this.gW;
+    const t = v.note || `머금은 연기 ${Math.round(v.full * 10) * 10}%`; if (t === this.gText) return; this.gText = t; const g = this.nctx; g.fillStyle = '#191310'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#e8c797'; g.font = `500 34px ${FONT}`; g.textBaseline = 'middle'; g.fillText(t, 6, 34, 500); this.ntex.needsUpdate = true;
   }
   drawBoard({ title, sub, hint }) {
     const key = title + sub + hint; if (key === this.bkey) return; this.bkey = key;

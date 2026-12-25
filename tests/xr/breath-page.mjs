@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, IWER, GL, url, check, finish, until } from './_lib.mjs';
 
-// 가짜 마이크: 조용 3s, 불기 2.6s, 조용 1.4s, "후-" 1s, 조용 1s, "훅" 0.12s, 조용 (화면의 안내 순서와 맞춤)
-const R = 48000, plan = [[3, 0], [2.6, .25], [1.4, 0], [1, .25], [1, 0], [.12, .25], [9, 0]];
+// 가짜 마이크: 조용 3s, 불기 2.6s, 조용 1s, "훅" 세 번, 조용 3s, "후-" 1s, 조용 1s, "훅" 0.12s, 조용 (화면의 안내 순서와 맞춤)
+const R = 48000, plan = [[3, 0], [2.6, .25], [1.2, 0], [.15, .25], [.6, 0], [.15, .25], [.6, 0], [.15, .25], [3.6, 0], [1, .25], [1, 0], [.3, .25], [9, 0]];
 const pcm = Buffer.alloc(44 + plan.reduce((n, [s]) => n + Math.round(s * R), 0) * 2);
 pcm.write('RIFF', 0); pcm.writeUInt32LE(pcm.length - 8, 4); pcm.write('WAVEfmt ', 8); pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(1, 22);
 pcm.writeUInt32LE(R, 24); pcm.writeUInt32LE(R * 2, 28); pcm.writeUInt16LE(2, 32); pcm.writeUInt16LE(16, 34); pcm.write('data', 36); pcm.writeUInt32LE(pcm.length - 44, 40);
@@ -29,7 +29,7 @@ async function granted() {
   const c = await until(() => p.evaluate(() => __asked[0]?.audio));
   check('소리를 가공하는 기능을 모두 끈다', c && c.echoCancellation === false && c.noiseSuppression === false && c.autoGainControl === false, JSON.stringify(c));
   check('소리가 들어오면 세기가 0보다 커진다', await until(() => p.evaluate(() => +document.querySelector('#level').value > 0)));
-  check('감도 맞추기가 끝나고 시험이 시작된다', await until(() => p.evaluate(() => document.body.dataset.phase === 'test'), 9000), await p.textContent('#state'));
+  check('감도 맞추기가 끝나고 시험이 시작된다', await until(() => p.evaluate(() => document.body.dataset.phase === 'test'), 14000), await p.textContent('#state'));
   await p.click('#vr');
   check('VR 안에서 화면이 갱신된다', await until(() => p.evaluate(() => __breath.xrFrames > 5)));
   check('VR 안에서 "후-"를 한 번 센다', await until(() => p.evaluate(() => __breath.long === 1)), await p.evaluate(() => JSON.stringify(__breath)));

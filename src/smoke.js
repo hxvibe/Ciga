@@ -82,13 +82,13 @@ export class Smoke {
   }
 
   // 담배 끝에서 피어오르는 가는 연기
-  wisp(pos, k = 1) { this.spawn(pos, _v.set(rnd(-.006, .006), rnd(.09, .12), rnd(-.006, .006)), { life: rnd(2, 3), s0: .0035, s1: .05 * k, alpha: .3, rise: .09, drag: .5, turb: .16 }); }
+  wisp(pos, k = 1) { this.spawn(pos, _v.set(rnd(-.006, .006), rnd(.05, .07), rnd(-.006, .006)), { life: rnd(2.5, 3.5), s0: .0035, s1: .05 * k, alpha: .3, rise: .035, drag: .5, turb: .1 }); }
 
   // 내뿜는 연기 한 덩이. force: 0~1, spread: 퍼지는 정도
   exhale(pos, dir, k, force, spread = 1) {
     const sp = rnd(.8, 1.2) * k.speed * (.35 + 1.05 * force), w = .1 * sp * spread;
     _v.copy(dir).multiplyScalar(sp); _v.x += rnd(-w, w); _v.y += rnd(-w, w); _v.z += rnd(-w, w);
-    this.spawn(pos, _v, { life: rnd(2.6, 4.6), s0: .014 * spread, s1: rnd(.09, .17) * k.size * (.6 + .4 * spread), alpha: .14 * k.alpha, rise: .035, drag: 1.9, turb: .2 });
+    this.spawn(pos, _v, { life: rnd(3.2, 5.2), s0: .015 * spread, s1: rnd(.05, .13) * k.size * (.6 + .4 * spread), alpha: .22 * k.alpha, rise: .045, drag: 1.9, turb: .2 });
   }
 
   // 무거운 연기: 아래로 흘러 트레이에 깔린다
@@ -102,7 +102,7 @@ export class Smoke {
 
   addRing(pos, dir, { k, small = false }) {
     const d = dir.clone().normalize(), right = V().crossVectors(d, _u.set(0, 1, 0)); if (right.lengthSq() < 1e-4) right.set(1, 0, 0); right.normalize();
-    const ring = { pos: pos.clone(), dir: d, right, up: V().crossVectors(right, d).normalize(), radius: small ? .011 : .017, speed: small ? 1.1 : .6, grow: small ? .022 : .055, small, age: 0, life: small ? 3 : 3.8, heart: false, heartK: 0, press: 0, dense: k.alpha, seed: rnd(0, 9) };
+    const ring = { pos: pos.clone(), dir: d, right, up: V().crossVectors(right, d).normalize(), radius: small ? .011 : .017, speed: small ? .85 : .42, grow: small ? .016 : .036, small, age: 0, life: small ? 4 : 6.5, heart: false, heartK: 0, press: 0, dense: k.alpha, seed: rnd(0, 9) };
     this.rings.push(ring);
     for (let i = 0, N = small ? 26 : 36; i < N; i++) this.spawn(pos, _v.set(0, 0, 0), { ring, a: i / N * TAU, roll: rnd(0, TAU), life: ring.life, s0: small ? .008 : .011, s1: (small ? .02 : .034) * Math.sqrt(k.size), alpha: .13 * k.alpha });
     return ring;
@@ -113,9 +113,9 @@ export class Smoke {
   }
 
   addBall(pos, dir, k) {
-    const ball = { pos: pos.clone(), vel: dir.clone().multiplyScalar(.34), age: 0, life: 2.6, to: null, dense: k.alpha };
+    const ball = { pos: pos.clone(), vel: dir.clone().multiplyScalar(.3), age: 0, life: 4, to: null, dense: k.alpha };
     this.balls.push(ball);
-    for (let i = 0; i < 28; i++) this.spawn(pos, _v.set(0, 0, 0), { ball, ox: rnd(-1, 1), oy: rnd(-1, 1), oz: rnd(-1, 1), life: 2.6, s0: .014, s1: .045 * Math.sqrt(k.size), alpha: .16 * k.alpha });
+    for (let i = 0; i < 28; i++) this.spawn(pos, _v.set(0, 0, 0), { ball, ox: rnd(-1, 1), oy: rnd(-1, 1), oz: rnd(-1, 1), life: 4, s0: .014, s1: .045 * Math.sqrt(k.size), alpha: .16 * k.alpha });
     return ball;
   }
   swallow(ball, mouth) { if (!ball.to) { ball.to = mouth; ball.pull = 0; ball.from = ball.pos.clone(); } }
@@ -173,7 +173,7 @@ export class Smoke {
 
   moveRings(dt, movers) {
     for (const r of [...this.rings]) {
-      r.age += dt; r.speed *= Math.exp(-(r.small ? .35 : .45) * dt); r.radius += r.grow * dt * Math.exp(-r.age * .35);
+      r.age += dt; r.speed *= Math.exp(-(r.small ? .6 : .75) * dt); r.radius += r.grow * dt * Math.exp(-r.age * .35);
       if (r.small) for (const big of this.rings) { // 큰 고리 뒤를 따라가면 가운데로 이끌린다
         if (big.small || big.dir.dot(r.dir) < .9) continue; _v.subVectors(big.pos, r.pos); const ahead = _v.dot(r.dir);
         if (ahead > -.02 && ahead < .5) { _v.addScaledVector(r.dir, -ahead); if (_v.length() < .1) r.pos.addScaledVector(_v, Math.min(1, dt * 5)); }
@@ -184,7 +184,7 @@ export class Smoke {
         _v.subVectors(m.pos, r.pos); const along = _v.dot(r.dir), side = _r.copy(_v).addScaledVector(r.dir, -along).length(), push = m.vel.dot(r.dir);
         if (Math.abs(along) < .06 && side < r.radius + .04 && m.speed > .9) broken = true;
         else if (along < 0 && along > -.2 && side < .12 && push >= .1) r.speed = Math.min(.9, Math.max(r.speed, r.speed + push * dt * 2.2));
-        if (m.tip && m.speed < .3) { _u.copy(r.pos).addScaledVector(r.up, r.radius); if (_u.distanceTo(m.tip) <= .025) touching = true; }
+        if (m.tip && m.speed < .5) { _u.copy(r.pos).addScaledVector(r.up, r.radius); if (_u.distanceTo(m.tip) <= .04) touching = true; }
       }
       r.press = touching ? r.press + dt : 0; if (r.press >= .08) r.heart = true;
       if (r.heart) r.heartK = Math.min(1, r.heartK + dt / .4);
@@ -226,8 +226,8 @@ export class Smoke {
   findVortex(movers) {
     if (this.vortices.length) return;
     for (const m of movers) {
-      if (m.vel.y < .5) continue; this.tray.object.worldToLocal(_q.copy(m.pos)); if (_q.y > .14 || _q.y < -.03) continue;
-      const near = this.p.filter((p) => p.floor && Math.hypot(p.x - m.pos.x, p.z - m.pos.z) < .26); if (near.length < 20) continue;
+      if (m.vel.y < .35) continue; this.tray.object.worldToLocal(_q.copy(m.pos)); if (_q.y > .22 || _q.y < -.03) continue;
+      const near = this.p.filter((p) => p.floor && Math.hypot(p.x - m.pos.x, p.z - m.pos.z) < .26); if (near.length < 10) continue;
       const v = { x: m.pos.x, z: m.pos.z, y: this.tray.object.matrixWorld.elements[13], age: 0 }; this.vortices.push(v);
       near.forEach((p, i) => { p.vortex = v; p.floor = false; p.ang = Math.atan2(p.z - v.z, p.x - v.x); p.h = -i / near.length * .3; p.dist = Math.hypot(p.x - v.x, p.z - v.z); p.t = Math.min(p.t, 1.4); p.life = 5; p.s1 = Math.min(p.s1, .05); });
       return;

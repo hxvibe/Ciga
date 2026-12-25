@@ -4,17 +4,20 @@ import { TRAY, ASH } from './station.js';
 import { Stick, M } from './items.js';
 import { Lungs } from './lungs.js';
 import { exhaleStyle, pulseStyle, isFrench, isGhostPull } from './tricks.js';
+import { STEP } from './breath.js';
+import { TRICKS } from './tricks.js';
 import { setLoop, setDuck, sfx } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp;
 const a = V(), b = V(), c = V(), d = V(), side = V(), up = V(), aim = V();
+const AWAY = .025, BACK = .012; // 담배가 입에서 이만큼 멀어지면 뗀 것, 다시 이만큼 가까워지면 문 것(m)
 const DRAW_LIPS = 1.6, REST_LIPS = 2.5; // 물고만 있을 때: 빠는 시간과 다음 모금까지 쉬는 시간
 
 export function createSmoking(ctx, hold) {
   const { scene, station, smoke, hands, head, say, flameLight } = ctx, { tools } = ctx, lungs = new Lungs({ mode: 'auto' });
-  const self = { lungs, active: null, style: 'plain', french: false }; ctx.lipsT = 0;
-  let bits = [], T = 0, k = null, strength = 0, acc = 0, quiet = 0, ignore = false, ignoreT = 0;
-  const heat = [];
+  const self = { lungs, active: null, style: 'plain', french: false, level: 0, note: '', noteT: -9 }; ctx.lipsT = 0;
+  let bits = [], T = 0, k = null, strength = 0, acc = 0, quiet = 0, closest = 9, away = false;
+  const heat = []; let heard = null;
 
   function light(it) { it.comb.light(); it.heat = 0; sfx.lit(); it.hand?.buzz(.6, 60); say('불이 붙었어요.', 2); }
   function fire(dt) {
@@ -64,31 +67,39 @@ export function createSmoking(ctx, hold) {
   }
 
   /* ---------- 숨 ---------- */
-  function listen(dt, blocked) { // 담배를 입에 댄 동안의 숨소리는 들숨일 수 있어 날숨으로 치지 않는다
-    if (lungs.mode !== 'mic') return null; if (!ctx.mic || !ctx.detector) { lungs.micLost(); return null; }
-    const r = ctx.detector.push(ctx.mic.level(), dt);
-    if (blocked && r.blowing) { ignore = true; ignoreT = 0; } else if (ignore) { ignoreT += dt; if (!r.blowing || (!blocked && ignoreT > .5)) { ignore = false; if (r.ended) return { blowing: false }; } }
-    return blocked || ignore ? { blowing: false } : r;
+  const want = () => TRICKS[station.trick].id; // 펼쳐 둔 기술 카드
+  function listen(blocked) { // 담배를 입에 댄 동안의 숨소리는 들숨일 수 있어 날숨으로 치지 않는다
+    if (lungs.mode !== 'mic' && !lungs.missed) return null; if (!ctx.mic || !ctx.detector) { lungs.micLost(); return null; }
+    const d = ctx.detector; lungs.pulseMax = d.pulseMax; let ended = null;
+    for (const level of ctx.mic.read()) { const r = heard = d.push(level, STEP); self.level = level; ended ??= r.ended; if (blocked && r.blowing) { heard = null; d.cut?.(); } }
+    if (blocked) return heard = { blowing: false }; const r = { ...heard, ended }; if (heard) heard.ended = null; return r;
+  }
+  // 무엇으로 들었는지 안내판에 적는다. 왜 안 됐는지 알아야 다시 해 볼 수 있다
+  function explain(b, out, before) {
+    if (!b?.ended || b.ended.duration < .06) return; const sec = `${b.ended.duration.toFixed(1)}초`, short = b.ended.duration <= lungs.pulseMax;
+    self.note = before <= 0 ? '머금은 연기가 없어요' : out.pulse ? `"훅" ${sec} · ${{ ghost: '덩어리', ring: '도넛', smallRing: '작은 도넛' }[self.lastPulse]}` : `"후-" ${sec}${!short && b.ended.duration < 1 ? ' · 더 짧게 끊으면 도넛' : ''}`; self.noteT = T;
   }
   function breathe(dt) {
     let it = null; for (const i of ctx.items) if (i.type === 'smoke' && i.state !== 'inserted' && i.group.visible && i.mouthD < (i === self.active ? .085 : .06) && (!it || i.mouthD < it.mouthD)) it = i;
-    self.active = it; const lips = it?.state === 'lips'; let drawing = !!it?.ready;
+    if (it !== self.active) { closest = 9; away = false; } self.active = it;
+    if (it?.state === 'held') { closest = Math.min(closest, it.mouthD); if (it.mouthD > closest + AWAY) away = true; else if (it.mouthD < closest + BACK) away = false; } else away = false; // 입에서 떼기 시작하면 바로 불 수 있다
+    if (away) it = null; const lips = it?.state === 'lips'; let drawing = !!it?.ready;
     if (lips) { ctx.lipsT += dt; drawing &&= ctx.lipsT > .4 && ctx.lipsT < .4 + DRAW_LIPS; if (ctx.lipsT > .4 + DRAW_LIPS + REST_LIPS && lungs.amount === 0) ctx.lipsT = 0; }
     const pitch = Math.asin(clamp(head.fwd.y, -1, 1)) * 57.2958;
-    const out = lungs.update(dt, { drawing, breath: listen(dt, drawing || (it?.state === 'held' && it.ready)), wait: pitch >= 15 });
+    const breath = listen(drawing || (it?.state === 'held' && it.ready)), before = lungs.amount, out = lungs.update(dt, { drawing, breath, wait: pitch >= 10 });
     if (out.drew) { k = it.smoke; ctx.focus = it; if (Math.random() < dt * 9) it.hand?.buzz(.12, 12); }
     for (const i of ctx.items) if (i.type === 'smoke') i.draw += ((out.drew && i === it ? 1 : 0) - i.draw) * Math.min(1, dt * 7);
     setLoop('draw', out.drew ? .04 : 0); setLoop('crackle', out.drew && !it.isDevice ? .5 : 0); setDuck(lungs.mode === 'mic' && lungs.amount > 0);
-    if (out.switched) say('숨소리가 잘 안 잡혀서 자동으로 내쉬게 바꿨어요.', 6);
-    if (!k) return; exhale(dt, out, pitch); extras(dt, out, pitch, drawing);
+    if (out.switched) say('숨소리가 잘 안 잡혀서 자동으로 내쉬게 바꿨어요. 불면 다시 마이크로 돌아와요.', 6); if (out.back) say('숨소리가 다시 잡혀요.', 3);
+    if (k) exhale(dt, out, pitch); explain(breath, out, before); if (k) extras(dt, out, pitch, drawing);
   }
 
   function exhale(dt, out, pitch) {
     b.set(0, -.1, 0).applyQuaternion(head.quat); a.copy(head.fwd).add(b).normalize(); side.set(1, 0, 0).applyQuaternion(head.quat); up.set(0, 1, 0).applyQuaternion(head.quat); c.copy(head.mouth).addScaledVector(head.fwd, .02);
-    if (out.pulse) { const s = pulseStyle(out.pulse); self.lastPulse = s; if (s === 'ghost') smoke.addBall(c, a, k); else smoke.addRing(c, a, { k, small: s === 'smallRing' }); }
+    if (out.pulse) { const s = pulseStyle({ ...out.pulse, want: want(), big: smoke.rings.some((r) => !r.small && r.age < 4) }); self.lastPulse = s; if (s === 'ghost') smoke.addBall(c, a, k); else smoke.addRing(c, a, { k, small: s === 'smallRing' }); }
     if (out.emit > 0) {
-      strength += (out.speed - strength) * Math.min(1, dt * 10); self.style = out.leak ? 'leak' : exhaleStyle({ strength, pitchDeg: pitch, aimsAtTray: aims() });
-      acc += out.emit * 62 * k.vol * (out.leak ? .3 : self.style === 'waterfall' ? .7 : 1); while (acc >= 1) { acc--; puff(self.style); } film(dt, self.style);
+      strength += (out.speed - strength) * Math.min(1, dt * 10); self.style = out.leak ? 'leak' : exhaleStyle({ strength, pitchDeg: pitch, aimsAtTray: aims(), want: want() });
+      acc += out.emit * 95 * k.vol * (out.leak ? .3 : self.style === 'waterfall' ? .7 : 1); while (acc >= 1) { acc--; puff(self.style); } film(dt, self.style);
     } else strength = 0;
     setLoop('exhale', out.emit > 0 && lungs.mode === 'auto' ? .12 : 0);
   }
@@ -112,7 +123,7 @@ export function createSmoking(ctx, hold) {
   }
   function extras(dt, out, pitch, drawing) {
     quiet = lungs.amount > .2 && !drawing && !out.emit && !out.pulse ? quiet + dt : 0;
-    self.french = isFrench({ amount: lungs.amount, quietFor: quiet, pitchDeg: pitch }) || (self.french && quiet > 0 && pitch > 10);
+    self.french = isFrench({ amount: lungs.amount, quietFor: quiet, pitchDeg: pitch, want: want() }) || (self.french && quiet > 0 && pitch > 4);
     if (self.french) { if (lungs.mode === 'mic') lungs.take(0); acc += dt * 46; while (acc >= 1) { acc--; smoke.french(head, k); } }
     const speed = head.vel.dot(head.fwd); for (const ball of smoke.balls) if (!ball.to && isGhostPull({ ballAge: ball.age, dist: ball.pos.distanceTo(head.mouth), headForwardSpeed: speed })) { smoke.swallow(ball, head.mouth); lungs.take(.14); }
   }
@@ -124,8 +135,11 @@ export function createSmoking(ctx, hold) {
 
   const movers = [];
   return Object.assign(self, {
+    gauge() { // 안내판의 숨 막대. fill: 지금 세기, mark: 이 선을 넘으면 숨으로 본다
+      const d = ctx.detector; if (!ctx.mic || !d || (lungs.mode !== 'mic' && !lungs.missed)) return null; const top = d.soft * 2.5, f = (v) => Math.sqrt(clamp(v / top, 0, 1)); return { fill: f(self.level), mark: f(d.mark), on: d.blowing, full: lungs.amount, note: T - self.noteT < 6 ? self.note : '' };
+    },
     use(product) { k = product.smoke; }, // 지금 머금은 연기의 제품
-    setMode(m) { Object.assign(lungs, new Lungs({ mode: m })); quiet = acc = strength = 0; ignore = false; self.french = false; },
+    setMode(m) { Object.assign(lungs, new Lungs({ mode: m })); quiet = acc = strength = 0; heard = null; self.note = ''; self.french = false; },
     update(dt) {
       T += dt; cutter(); breathe(dt); fire(dt); moveAsh(dt);
       movers.length = 0; for (const h of hands) if (h.tracked) movers.push({ pos: h.palm, vel: h.vel, speed: h.speed, tip: h.poke, caps: h.caps }); smoke.follow(head); smoke.update(dt, movers);

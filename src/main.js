@@ -10,7 +10,7 @@ import { createInteraction } from './interact.js';
 import { createSmoking } from './smoking.js';
 import { openMic } from './mic.js';
 import { Calibrator } from './calibration.js';
-import { BreathDetector } from './breath.js';
+import { BreathDetector, STEP } from './breath.js';
 import { initAudio, audioContext, setLoop } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, $ = (id) => document.getElementById(id);
@@ -68,15 +68,15 @@ function board(dt) {
   const p = held?.product || pack?.product; let title = p?.name ?? '담배를 고르세요', sub = p?.maker ?? '', hint = pack ? TIPS.pull : TIPS.pick;
   if (held?.isDevice) { title = held.name ?? title; const s = held.heater.state; hint = s === 'empty' ? TIPS.insert : s === 'done' ? TIPS.doneHeated : s === 'ready' ? breathTip() : TIPS.heat; }
   else if (held) hint = held.heated ? (held.used ? TIPS.done : TIPS.insert) : !held.cut ? TIPS.cut : held.spent ? TIPS.done : held.lit ? breathTip() : TIPS.light;
-  station.drawBoard({ title, sub, hint: noticeT > 0 ? notice : hint });
+  station.drawBoard({ title, sub, hint: noticeT > 0 ? notice : hint }); station.drawGauge(smoking.gauge());
 }
-const breathTip = () => (lungs.mode === 'mic' ? '입에 대면 연기를 머금고, 떼고 "후-" 불면 나와요.\n"훅" 짧게 끊으면 도넛이 돼요.' : '입에 대면 연기를 머금고, 떼면 저절로 내쉬어요.\n짧게 빨면 도넛이 돼요.') + '\n끄려면 재떨이 바닥에 끝을 누르세요.';
+const breathTip = () => (lungs.mode === 'mic' ? '입에 대면 연기를 머금어요. 입에서 떼고 "후-" 불면 나오고, 촛불을 끄듯 "훅" 끊으면 도넛이 돼요.' : '입에 대면 연기를 머금고, 떼면 저절로 내쉬어요.\n짧게 빨면 도넛이 돼요.') + '\n끄려면 재떨이 바닥에 끝을 누르세요.';
 
 /* ---------- 매 프레임 ---------- */
 let last = 0, cal = null;
 function frame(now, xr) {
   const real = Math.max(.001, (now - last) / 1000); dt = clamp(real, .001, .05); last = now; time += dt;
-  if (cal && ctx.mic) calibrating(Math.min(real, .1));
+  if (cal && ctx.mic) calibrating();
   if (renderer.xr.isPresenting) {
     const pose = xr?.getViewerPose(renderer.xr.getReferenceSpace());
     if (pose) {
@@ -105,8 +105,8 @@ async function calibrate() {
     ctx.detector = null; cal = new Calibrator(); phase(cal.phase, cal.text);
   } catch (e) { console.warn(e.name || e); $('mic').disabled = false; phase('nomic', '마이크를 쓸 수 없어요. 그대로 시작하면 저절로 내쉬어요.'); }
 }
-function calibrating(dt) {
-  const before = cal.phase, r = cal.push(ctx.mic.level(), dt);
+function calibrating() {
+  const before = cal.phase; let r = null; for (const level of ctx.mic.read()) if (!r) r = cal.push(level, STEP);
   if (r) { cal = null; $('mic').disabled = false; $('mic').textContent = '숨 다시 맞추기'; if (r.ok) { ctx.detector = new BreathDetector(r); phase('ok', '숨을 맞췄어요. MR이나 VR로 시작하세요.'); } else phase('unclear', '숨소리와 주변 소리가 구분되지 않아요. 더 조용한 곳에서 다시 맞추거나 그대로 시작하세요.'); }
   else if (cal.phase !== before) phase(cal.phase, cal.text);
 }

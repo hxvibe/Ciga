@@ -27,9 +27,9 @@ test('0.18초 이하로 끊으면 pulse만 나온다', () => { const { run } = r
 test('한 번 머금고 짧게 네 번 끊을 수 있다', () => { const { run } = rig(); run(2.6, { drawing: true }); let n = 0; for (let i = 0; i < 4; i++) n += pulses([...run(.12, { level: .1 }), ...run(.25)]).length; assert.equal(n, 4); });
 test('빈 폐로 불면 아무것도 안 나온다', () => { const { run } = rig(); const rs = [...run(.12, { level: .1 }), ...run(.5), ...run(1, { level: .1 })]; assert.equal(emitted(rs), 0); assert.equal(pulses(rs).length, 0); });
 test('담배를 문 채로 불어도 연기가 나온다', () => { const { run } = rig(); run(2, { drawing: true }); assert.ok(emitted(run(.6, { drawing: true, level: .1 })) > 0); });
-test('6초 동안 안 불면 leak으로 비워진다', () => { const { l, run } = rig(); run(2, { drawing: true }); assert.ok(run(5.9).every((r) => !r.leak)); const rs = run(4); assert.ok(rs.some((r) => r.leak && r.emit > 0)); assert.equal(l.amount, 0); });
-test('세 번 연속 leak이면 auto로 바뀌고 한 번만 알린다', () => { const { l, run } = rig(); let n = 0; for (let i = 0; i < 4; i++) { run(1.5, { drawing: true }); n += run(10).filter((r) => r.switched).length; if (i === 1) assert.equal(l.mode, 'mic'); } assert.equal(l.mode, 'auto'); assert.equal(n, 1); });
-test('중간에 숨이 잡히면 연속 횟수가 0으로 돌아간다', () => { const { l, run } = rig(); const miss = () => { run(1.5, { drawing: true }); run(10); }; miss(); miss(); run(1.5, { drawing: true }); run(3, { level: .1 }); miss(); miss(); assert.equal(l.mode, 'mic'); });
+test('10초 동안 안 불면 leak으로 비워진다', () => { const { l, run } = rig(); run(2, { drawing: true }); assert.ok(run(9.9).every((r) => !r.leak)); const rs = run(4); assert.ok(rs.some((r) => r.leak && r.emit > 0)); assert.equal(l.amount, 0); });
+test('세 번 연속 leak이면 auto로 바뀌고 한 번만 알린다', () => { const { l, run } = rig(); let n = 0; for (let i = 0; i < 4; i++) { run(1.5, { drawing: true }); n += run(14).filter((r) => r.switched).length; if (i === 1) assert.equal(l.mode, 'mic'); } assert.equal(l.mode, 'auto'); assert.equal(n, 1); });
+test('중간에 숨이 잡히면 연속 횟수가 0으로 돌아간다', () => { const { l, run } = rig(); const miss = () => { run(1.5, { drawing: true }); run(14); }; miss(); miss(); run(1.5, { drawing: true }); run(3, { level: .1 }); miss(); miss(); assert.equal(l.mode, 'mic'); });
 test('micLost()면 머금은 연기를 잃지 않고 auto로 내쉰다', () => { const { l, run } = rig(); run(2, { drawing: true }); const a = l.amount; l.micLost(); assert.equal(l.mode, 'auto'); assert.equal(l.amount, a); assert.ok(emitted(run(3)) > a - .05); });
 test('auto: 0.8초 미만으로 빨면 pulse', () => { const { run } = rig('auto'); run(.5, { drawing: true }); const rs = run(1); assert.equal(pulses(rs).length, 1); assert.equal(emitted(rs), 0); });
 test('auto: 길게 빨면 0.22초 뒤 줄기', () => { const { run } = rig('auto'); run(1.6, { drawing: true }); assert.equal(emitted(run(.2)), 0); assert.ok(emitted(run(3)) > .5); });
@@ -39,3 +39,10 @@ test('auto: 턱을 들고 있으면 머금고 기다리되 3초를 넘기지 않
   const l = new Lungs({ mode: 'auto' }), step = (sec, o) => { let e = 0; for (let t = 0; t < sec; t += DT) e += l.update(DT, { drawing: false, breath: null, ...o }).emit; return e; };
   step(1.6, { drawing: true }); assert.equal(step(2.5, { wait: true }), 0); assert.ok(step(2, { wait: true }) > 0);
 });
+
+test('0.3초짜리 "훅"도 도넛이 되고 새는 연기는 조금뿐이다', () => { const { run } = rig(); run(2, { drawing: true }); run(.5); const rs = [...run(.3, { level: .1 }), ...run(.4)]; assert.equal(pulses(rs).length, 1); assert.ok(emitted(rs) < .05, emitted(rs)); });
+test('자동으로 바뀐 뒤에도 숨이 다시 잡히면 마이크로 돌아온다', () => {
+  const l = new Lungs({ mode: 'mic' }), d = new BreathDetector({ noise: .01, soft: .1 }), run = (sec, level = .01, drawing = false) => Array.from({ length: Math.round(sec / DT) }, () => l.update(DT, { drawing, breath: d.push(level, DT) }));
+  for (let i = 0; i < 3; i++) { run(1.5, .01, true); run(14); } assert.equal(l.mode, 'auto'); const rs = run(.4, .1); assert.equal(l.mode, 'mic'); assert.equal(rs.filter((r) => r.back).length, 1);
+});
+test('마이크가 끊겨서 바뀐 것은 돌아오지 않는다', () => { const l = new Lungs({ mode: 'mic' }); l.micLost(); l.update(DT, { drawing: false, breath: { blowing: true, loud: true, duration: 1, strength: .5 } }); assert.equal(l.mode, 'auto'); });

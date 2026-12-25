@@ -4,6 +4,7 @@ import { basis } from './pose.js';
 import { TRAY, ASH } from './station.js';
 import { Stick, Pack, HeatDevice, Lighter, Match, Cutter, Flame, HOLE } from './items.js';
 import { PullOut, isFilterFlick, RollMeter } from './feel.js';
+import { between } from './fingergrip.js';
 import { isTwirl, isToss } from './tricks.js';
 import { sfx, toggleMute } from './audio.js';
 
@@ -11,6 +12,8 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THR
 const clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep, UP = V(0, 1, 0), DOWN = V(0, -1, 0), FRONT = V(0, 0, 1), O = V();
 const a = V(), b = V(), c = V(), q = Q(), q2 = Q(), line = new THREE.Line3(), cp = V();
 const LOST_LIPS = 1.5;   // 입가에서 손 인식이 끊긴 채 이만큼 지나면 입에 문 것으로 본다
+const TUCK = .036;       // 엄지를 뗄 때 검지와 중지가 이보다 붙어 있으면 그 사이에 끼운다
+const DWELL = .08;       // 두 손가락 사이에 이만큼 머물면 끼운다
 const TWIRL = .42;       // 한 바퀴 도는 시간
 
 export function createInteraction(ctx) {
@@ -31,7 +34,7 @@ export function createInteraction(ctx) {
     if (item.hand && item.hand !== hand) item.hand.item = null;
     for (const s of [...station.notches, ...station.slots]) if (s.item === item) s.item = null;
     if (item.state === 'inserted') { tools.device.unload(); item.noInsert = 1.2; sfx.insert(); }
-    if (self.propMode && item instanceof Stick) grip = 'scissor';
+    if (self.propMode && item instanceof Stick) grip = 'scissor'; if (grip === 'scissor') hand.hook(hand.depth);
     item.hand = hand; hand.item = item; hand.grip = grip; item.state = 'held'; item.vel.set(0, 0, 0); item.spin = 0;
     scene.attach(item.group); item.blend = 0; item.fromP = item.group.position.clone(); item.fromQ = item.group.quaternion.clone();
     if (item.rigid) { // 쥔 그 자리에서 손목을 따라간다. 멀리서 집었으면 손가락 사이로 당겨 온다
@@ -52,6 +55,22 @@ export function createInteraction(ctx) {
     drop(it, hand.vel);
   }
 
+  function overAsh(it) { station.worldToLocal(it.world(it.tip, a)); station.worldToLocal(it.world(it.grip, b)); a.lerp(b, .5); return Math.hypot(a.x - ASH.pos.x, a.z - ASH.pos.z) < .095 && a.y > -.02 && a.y < .16; }
+  function reblend(it) { it.blend = 0; it.fromP = it.group.position.clone(); it.fromQ = it.group.quaternion.clone(); }
+  // 놓기 전에 같은 손 안에서 옮겨 쥐는지 본다: 엄지를 떼면 검지와 중지 사이로, 엄지와 검지로 집으면 다시 집게로
+  function regrip(h) {
+    const it = h.item; if (!(it instanceof Stick) || !h.isHand || it.state !== 'held' || self.propMode) return false;
+    if (h.grip === 'scissor') { if (!h.pinch) return false; h.grip = 'pinch'; }
+    else { if (h.gap > TUCK || h.speed > .8 || it.mouthD < .1 || overAsh(it)) return false; h.hook(); }
+    reblend(it); sfx.slip(); return true;
+  }
+  // 빈손의 검지와 중지 사이로 담배가 들어오면 끼운다 (다른 손, 입, 재떨이에서)
+  function slipIn(h, dt) {
+    let best = null; if (h.isHand && h.speed < .8) for (const s of ctx.items) if (s instanceof Stick && !['trash', 'pull', 'toss', 'inserted'].includes(s.state) && s.group.visible) { const r = between(h.index, h.middle, s.world(s.mouth, line.start), s.world(s.tip, line.end)); if (r && r.gap < TUCK && (!best || r.gap < best.r.gap)) best = { s, r }; }
+    h.slipT = best && best.s === h.slip ? h.slipT + dt : 0; h.slip = best?.s ?? null; if (!best || h.slipT < DWELL) return false;
+    h.slip = null; h.hook(best.r.depth); grab(best.s, h, 'scissor'); return true;
+  }
+
   function flyHome(it) { it.state = 'fly'; it.blend = 0; station.attach(it.group); it.fromP = it.group.position.clone(); it.fromQ = it.group.quaternion.clone(); }
   function placePack(pack) {
     const back = () => { sfx.drop(); remove(pack); refreshDevice(); }, pos = pack.group.position;
@@ -69,8 +88,7 @@ export function createInteraction(ctx) {
   function drop(it, vel) {
     if (it.unique) return flyHome(it);
     if (it instanceof Stick) { // 재떨이 근처에 놓으면 걸치거나 버린다
-      station.worldToLocal(it.world(it.tip, a)); station.worldToLocal(it.world(it.grip, b)); a.lerp(b, .5);
-      if (Math.hypot(a.x - ASH.pos.x, a.z - ASH.pos.z) < .095 && a.y > -.02 && a.y < .16) { if (it.spent) return trash(it); const n = station.notches.find((s) => !s.item); if (n) return restOn(it, n); }
+      if (overAsh(it)) { if (it.spent) return trash(it); const n = station.notches.find((s) => !s.item); if (n) return restOn(it, n); }
     }
     it.state = 'fall'; it.vel.copy(vel).multiplyScalar(.8).clampLength(0, 3);
   }
@@ -159,11 +177,12 @@ export function createInteraction(ctx) {
       }
       h.anchor = null;
       if (self.dragging?.hand === h) { if (h.pinchEnd || !h.pinch) endDrag(); continue; }
-      if (it) { if (!holding(h)) release(h); }
+      if (it) { if (!holding(h) && !regrip(h)) release(h); }
       else if (h.wasHolding) { // 놓친 것으로 처리했지만 손이 아직 쥐고 있으면 다시 잡는다
         const { it: w, grip } = h.wasHolding, grips = grip === 'scissor' ? h.scissor : h.pinch; if (w.state !== 'lips' || !grips) h.wasHolding = null; else if (itemDist(w, grip === 'scissor' ? h.scissorPos : h.pinchPos) < .08) { h.wasHolding = null; grab(w, h, grip); }
       } else if (h.pinchStart) tryGrab(h);
-      else if (h.scissorStart && !h.pinch) { let best = null, bd = .03; for (const s of ctx.items) if (s instanceof Stick && !['trash', 'pull'].includes(s.state)) { const x = itemDist(s, h.scissorPos); if (x < bd) { bd = x; best = s; } } if (best) grab(best, h, 'scissor'); }
+      else if (slipIn(h, dt)) continue;
+      else if (h.scissorStart) { let best = null, bd = .035; for (const s of ctx.items) if (s instanceof Stick && !['trash', 'pull', 'toss'].includes(s.state)) { const x = itemDist(s, h.scissorPos); if (x < bd) { bd = x; best = s; } } if (best) { h.depth = .5; grab(best, h, 'scissor'); } }
       if (h.stickY) setY(station.position.y - h.stickY * dt * .35);
     }
     // 손이 다가가면 뚜껑이 열리고 진열장이 정보를 보여 준다
@@ -221,7 +240,7 @@ export function createInteraction(ctx) {
       it.age += dt;
       if (it.state === 'held') { poseHeld(it, dt); it.group.updateMatrixWorld(); handTricks(it, dt); }
       else if (it.state === 'pull') {
-        const h = it.hand; if (h.tracked) { it.pack.group.worldToLocal(a.copy(h.pinchPos)).sub(it.start); const { offset, free } = it.pull.update(a.y + Math.hypot(a.x, a.z) * .4); it.group.position.copy(it.spot).y += offset; if (free) { it.state = 'held'; it.vel.set(0, 0, 0); scene.attach(it.group); it.blend = 0; it.fromP = it.group.position.clone(); it.fromQ = it.group.quaternion.clone(); if (self.propMode) h.grip = 'scissor'; sfx.slip(); h.buzz(.5, 30); shelf.folded = true; } }
+        const h = it.hand; if (h.tracked) { it.pack.group.worldToLocal(a.copy(h.pinchPos)).sub(it.start); const { offset, free } = it.pull.update(a.y + Math.hypot(a.x, a.z) * .4); it.group.position.copy(it.spot).y += offset; if (free) { it.state = 'held'; it.vel.set(0, 0, 0); scene.attach(it.group); it.blend = 0; it.fromP = it.group.position.clone(); it.fromQ = it.group.quaternion.clone(); if (self.propMode) h.grip = 'scissor'; sfx.slip(); h.buzz(.5, 30); shelf.folded = true; if (h.isHand && !self.propMode) say('검지와 중지를 붙인 채 엄지를 떼면 그 사이에 끼워져요.', 5); } }
       } else if (it.state === 'lips') { a.copy(head.fwd).add(b.set(0, -.22, 0).applyQuaternion(head.quat)); basis(q, a, b.set(0, 1, 0).applyQuaternion(head.quat)); it.group.quaternion.copy(q); it.group.position.copy(head.mouth).sub(b.copy(it.mouth).applyQuaternion(q)); it.mouthD = 0; }
       else if (it.state === 'toss') {
         const s = it.toss; s.t += dt; const k = Math.min(1, s.t / s.end); a.copy(s.p0).addScaledVector(s.v, s.t); a.y -= 4.9 * s.t * s.t; it.group.position.copy(a).lerp(head.mouth, k * k);

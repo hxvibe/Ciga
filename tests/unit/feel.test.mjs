@@ -6,7 +6,7 @@ import { isTwirl } from '../../src/tricks.js';
 const step = (m, over, n = 1) => { for (let i = 0; i < n; i++) m.update(.02, { held: true, controller: false, thumbH: 0, wristSpeed: 0, ...over }); return m.state; };
 test('라이터: 엄지를 15mm 올리면 뚜껑이 열린다', () => { const m = new LighterMech(); step(m, { thumbH: 0 }); assert.equal(step(m, { thumbH: .012 }), 'closed'); assert.equal(step(m, { thumbH: .016 }), 'open'); });
 test('라이터: 연 뒤 엄지를 10mm 내리면 켜진다', () => { const m = new LighterMech(); step(m, {}); step(m, { thumbH: .02 }); assert.equal(step(m, { thumbH: .013 }), 'open'); assert.equal(step(m, { thumbH: .009 }), 'lit'); });
-test('라이터: 손목을 털면 뚜껑이 열린다', () => { const m = new LighterMech(); step(m, {}); assert.equal(step(m, { wristSpeed: 7.9 }), 'closed'); assert.equal(step(m, { wristSpeed: 8 }), 'open'); });
+test('라이터: 손목을 털면 뚜껑이 열린다', () => { const m = new LighterMech(); step(m, {}); assert.equal(step(m, { wristSpeed: 5.9 }), 'closed'); assert.equal(step(m, { wristSpeed: 6 }), 'open'); });
 test('라이터: 놓으면 닫히고 꺼진다', () => { const m = new LighterMech(); step(m, {}); step(m, { thumbH: .02 }); step(m, {}); assert.equal(m.state, 'lit'); assert.equal(step(m, { held: false }), 'closed'); });
 test('라이터: 켜지 못한 채 2초를 두 번 넘기면 쥐기만 해도 켜진다', () => {
   const m = new LighterMech(); assert.equal(step(m, {}, 105), 'closed'); step(m, { held: false });

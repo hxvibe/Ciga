@@ -9,5 +9,5 @@ const px = (id) => p.evaluate((id) => { const s = __ciga.shelf, i = s.items.find
 check('도안이 있으면 진열장에 도안이 나온다', await px('kent') === '0,0,255', await px('kent'));
 check('도안이 깨졌으면 제품명 갑이 그대로 나온다', await px('camel') === '244,242,238', await px('camel'));
 check('도안이 없으면 제품명 갑이 나온다', await px('marlboro') === '244,242,238');
-const art = await p.evaluate(async () => { const r = {}; for (const id of ['kent', 'camel', 'marlboro']) { const k = __ciga.placeForTest(id); await new Promise((r) => setTimeout(r, 300)); r[id] = !!k.art?.front && k.frontM.map === k.art.front; } return r; });
+const art = await p.evaluate(async () => { const r = {}; for (const id of ['kent', 'camel', 'marlboro']) { const k = __ciga.placeForTest(id), on = () => !!k.art?.front && k.frontM.map === k.art.front; for (let i = 0; i < (id === 'kent' ? 40 : 6) && !on(); i++) await new Promise((r) => setTimeout(r, 100)); r[id] = !!k.art?.front && k.frontM.map === k.art.front; } return r; });
 check('집은 갑에도 같은 규칙이 적용된다', art.kent && !art.camel && !art.marlboro, JSON.stringify(art)); check('멈추지 않는다', !errors.length, errors.join(' | ')); finish();

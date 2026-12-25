@@ -38,6 +38,6 @@ export class RollMeter {
     this.log.push([angle, dt]); let time = 0, sum = 0, i = this.log.length;
     while (i > 0 && time < ROLL_WINDOW - 1e-6) { i--; sum += this.log[i][0]; time += this.log[i][1]; }
     this.log.splice(0, i); const rollSpeed = Math.abs(sum) / Math.max(time, ROLL_WINDOW);
-    this.heldFor = Math.max(0, this.heldFor + (rollSpeed >= 9 ? dt : -dt)); return { rollSpeed, heldFor: this.heldFor };
+    this.heldFor = Math.max(0, this.heldFor + (rollSpeed >= 7 ? dt : -dt)); return { rollSpeed, heldFor: this.heldFor };
   }
 }
