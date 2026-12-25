@@ -1,0 +1,99 @@
+// 손(핸드트래킹)과 컨트롤러를 같은 형태의 상태로 통일한다.
+import * as THREE from '../vendor/three.js';
+
+const V = () => new THREE.Vector3();
+const PINCH_ON = .021, PINCH_OFF = .045;      // 엄지-검지 끝 거리(m)
+const SCISSOR_ON = .030, SCISSOR_OFF = .046;  // 검지-중지 끝 거리(m)
+const RELEASE_DELAY = .1;                     // 트래킹 떨림으로 놓치는 것 방지
+const _a = V(), _b = V(), _q = new THREE.Quaternion();
+
+export class Hand {
+  constructor(renderer, scene, i, handFactory, ctrlFactory) {
+    this.src = null; this.tracked = false; this.isHand = false; this.lost = 0;
+    this.pos = V(); this.quat = new THREE.Quaternion(); this.vel = V(); this.speed = 0; this.prev = V(); this.fresh = true;
+    this.dorsal = V(); this.fwd = V(); this.poke = V(); this.pinchPos = V(); this.scissorPos = V();
+    this.pinch = false; this.pinchStart = false; this.pinchEnd = false; this.pinchOff = 0;
+    this.scissor = false; this.scissorStart = false; this.scissorEnd = false; this.scissorOff = 0; this.wasSpread = false;
+    this.item = null; this.grip = 'pinch'; this.stickY = 0;
+
+    this.ctrl = renderer.xr.getController(i);
+    this.gripSpace = renderer.xr.getControllerGrip(i);
+    this.hand = renderer.xr.getHand(i);
+    this.handModel = handFactory.createHandModel(this.hand, 'mesh');
+    this.ctrlModel = ctrlFactory.createControllerModel(this.gripSpace);
+    this.hand.add(this.handModel); this.gripSpace.add(this.ctrlModel);
+    scene.add(this.ctrl, this.gripSpace, this.hand);
+    this.ctrl.addEventListener('connected', (e) => { this.src = e.data; this.fresh = true; });
+    this.ctrl.addEventListener('disconnected', () => { this.src = null; });
+  }
+
+  update(dt) {
+    this.pinchStart = this.pinchEnd = this.scissorStart = this.scissorEnd = false;
+    this.stickY = 0;
+    const src = this.src, j = this.hand.joints;
+    this.isHand = !!src?.hand;
+    let ok = false;
+    if (this.isHand) {
+      ok = !!(j['wrist']?.visible && j['index-finger-tip']?.visible && j['thumb-tip']?.visible && j['middle-finger-tip']?.visible);
+      if (ok) this.readHand(j, dt);
+    } else if (src) {
+      ok = this.gripSpace.visible;
+      if (ok) this.readController(src);
+    }
+    this.handModel.visible = this.isHand && ok;
+    this.tracked = ok;
+    if (!ok) { this.lost += dt; this.fresh = true; this.vel.set(0, 0, 0); this.speed = 0; return; }
+    this.lost = 0;
+    if (this.fresh) { this.prev.copy(this.pos); this.fresh = false; }
+    _a.subVectors(this.pos, this.prev).divideScalar(Math.max(dt, .004));
+    this.vel.lerp(_a, .5); this.speed = this.vel.length(); this.prev.copy(this.pos);
+  }
+
+  readHand(j, dt) {
+    const thumb = j['thumb-tip'].position, index = j['index-finger-tip'].position, middle = j['middle-finger-tip'].position;
+    this.quat.copy(j['wrist'].quaternion);
+    this.dorsal.set(0, 1, 0).applyQuaternion(this.quat); // WebXR 관절: +Y=손등, -Z=손가락 방향
+    this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
+    this.pinchPos.addVectors(thumb, index).multiplyScalar(.5);
+    this.scissorPos.copy(index).add(middle).add(j['index-finger-phalanx-distal'].position).add(j['middle-finger-phalanx-distal'].position).multiplyScalar(.25);
+    this.poke.copy(index);
+
+    const d = thumb.distanceTo(index);
+    if (!this.pinch && d < PINCH_ON) { this.pinch = this.pinchStart = true; this.pinchOff = 0; }
+    else if (this.pinch) {
+      this.pinchOff = d > PINCH_OFF ? this.pinchOff + dt : 0;
+      if (this.pinchOff > RELEASE_DELAY) { this.pinch = false; this.pinchEnd = true; }
+    }
+    const s = index.distanceTo(middle);
+    if (s > SCISSOR_OFF) this.wasSpread = true;
+    if (!this.scissor && this.wasSpread && s < SCISSOR_ON) { this.scissor = this.scissorStart = true; this.wasSpread = false; this.scissorOff = 0; }
+    else if (this.scissor) {
+      this.scissorOff = s > SCISSOR_OFF ? this.scissorOff + dt : 0;
+      if (this.scissorOff > RELEASE_DELAY) { this.scissor = false; this.scissorEnd = true; }
+    }
+    this.pos.copy(this.item && this.grip === 'scissor' ? this.scissorPos : this.pinchPos);
+  }
+
+  readController(src) {
+    const g = this.gripSpace, s = src.handedness === 'left' ? -1 : 1, gp = src.gamepad;
+    this.quat.copy(g.quaternion);
+    this.dorsal.set(s, 0, 0).applyQuaternion(this.quat);
+    this.fwd.set(0, 0, -1).applyQuaternion(this.quat);
+    this.pos.set(-s * .008, .012, -.055).applyQuaternion(this.quat).add(g.position);
+    this.pinchPos.copy(this.pos); this.poke.copy(this.pos);
+    const v = Math.max(gp?.buttons[0]?.value || 0, gp?.buttons[1]?.value || 0);
+    if (!this.pinch && v > .55) this.pinch = this.pinchStart = true;
+    else if (this.pinch && v < .3) { this.pinch = false; this.pinchEnd = true; }
+    const y = gp?.axes[3] || 0; this.stickY = Math.abs(y) > .2 ? y : 0;
+  }
+
+  // 막대형을 쥐었을 때 불 붙는 끝이 향하는 방향
+  stickDir(out, forward) {
+    if (forward) return out.copy(this.fwd).multiplyScalar(.9).addScaledVector(this.dorsal, .3).normalize();
+    return this.isHand
+      ? out.copy(this.dorsal).addScaledVector(this.fwd, this.grip === 'scissor' ? .1 : .4).normalize()
+      : out.copy(this.fwd).addScaledVector(this.dorsal, .25).normalize();
+  }
+
+  buzz(power, ms) { this.src?.gamepad?.hapticActuators?.[0]?.pulse?.(power, ms); }
+}

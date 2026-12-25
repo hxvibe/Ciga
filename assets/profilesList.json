@@ -1,0 +1,7 @@
+{
+  "generic-hand": { "path": "generic-hand/profile.json" },
+  "meta-quest-touch-plus": { "path": "meta-quest-touch-plus/profile.json" },
+  "oculus-touch-v3": { "path": "meta-quest-touch-plus/profile.json" },
+  "oculus-touch": { "path": "meta-quest-touch-plus/profile.json" },
+  "generic-trigger": { "path": "meta-quest-touch-plus/profile.json" }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "ciga",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node tools/serve.mjs", "test": "node tests/xr.mjs" },
+  "devDependencies": { "iwer": "2.10.0", "playwright": "*" }
+}
