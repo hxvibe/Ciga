@@ -47,6 +47,6 @@ export class BreathDetector {
     }
     const strength = this.blowing ? this.strengthOf(level) : 0;
     this.peak = Math.max(this.peak, strength);
-    return { blowing: this.blowing, strength, ended };
+    return { blowing: this.blowing, loud: this.blowing && this.held === 0, duration: this.blowing ? this.duration : 0, strength, ended };
   }
 }
