@@ -5,6 +5,8 @@ const MAX_BLOW = 8;                // 이보다 길면 숨이 아니라 주변 �
 const RECOVER = 1;                 // 소음이 멈춘 뒤 원래 감도로 돌아오는 시간 상수(초)
 const EPS = 1e-9;
 
+export const PULSE_MAX = .18;       // 이보다 짧은 숨은 "훅". 실기기에서 잰 값으로 정한다
+
 const quantile = (list, q) => { const a = [...list].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0; };
 
 export function calibrate(quiet, blow) {
