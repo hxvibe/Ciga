@@ -10,7 +10,7 @@ const _a = V(), _b = V(), _q = new THREE.Quaternion();
 
 export class Hand {
   constructor(renderer, scene, i, handFactory, ctrlFactory) {
-    this.src = null; this.tracked = false; this.isHand = false; this.lost = 0;
+    this.src = null; this.side = null; this.joined = false; this.tracked = false; this.isHand = false; this.lost = 0;
     this.pos = V(); this.quat = new THREE.Quaternion(); this.vel = V(); this.speed = 0; this.prev = V(); this.fresh = true;
     this.dorsal = V(); this.fwd = V(); this.poke = V(); this.pinchPos = V(); this.scissorPos = V();
     this.pinch = false; this.pinchStart = false; this.pinchEnd = false; this.pinchOff = 0;
@@ -26,7 +26,7 @@ export class Hand {
     this.ctrlModel = ctrlFactory.createControllerModel(this.gripSpace);
     this.hand.add(this.handModel); this.gripSpace.add(this.ctrlModel);
     scene.add(this.ctrl, this.gripSpace, this.hand);
-    this.ctrl.addEventListener('connected', (e) => { this.src = e.data; this.fresh = true; });
+    this.ctrl.addEventListener('connected', (e) => { this.src = e.data; this.fresh = true; this.joined = true; });
     this.ctrl.addEventListener('disconnected', () => { this.src = null; });
   }
 
@@ -102,6 +102,12 @@ export class Hand {
     return this.isHand
       ? out.copy(this.dorsal).addScaledVector(this.fwd, this.grip === 'scissor' ? .1 : .4).normalize()
       : out.copy(this.fwd).addScaledVector(this.dorsal, .25).normalize();
+  }
+
+  // 인식이 끊겼다 돌아오면 브라우저가 좌우 번호를 바꿔 줄 수 있다. 쥔 것을 원래 손으로 넘긴다
+  takeOver(from) {
+    for (const k of ['item', 'grip', 'pinch', 'scissor', 'wasHolding', 'anchor', 'side']) { const mine = this[k]; this[k] = from[k]; from[k] = mine; }
+    for (const h of [this, from]) if (h.item) h.item.hand = h;
   }
 
   buzz(power, ms) { this.src?.gamepad?.hapticActuators?.[0]?.pulse?.(power, ms); }

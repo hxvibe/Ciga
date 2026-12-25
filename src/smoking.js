@@ -7,7 +7,7 @@ import { exhaleStyle, pulseStyle, isFrench, isGhostPull } from './tricks.js';
 import { setLoop, setDuck, sfx } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp;
-const a = V(), b = V(), c = V(), d = V(), side = V(), up = V();
+const a = V(), b = V(), c = V(), d = V(), side = V(), up = V(), aim = V();
 const DRAW_LIPS = 1.6, REST_LIPS = 2.5; // 물고만 있을 때: 빠는 시간과 다음 모금까지 쉬는 시간
 
 export function createSmoking(ctx, hold) {
@@ -94,14 +94,15 @@ export function createSmoking(ctx, hold) {
   }
   function puff(style) {
     const f = Math.max(.15, strength), j = Math.random() * .02, s = Math.random() < .5 ? 1 : -1;
-    if (style === 'waterfall') return smoke.pour(d.copy(c).addScaledVector(side, (Math.random() - .5) * .02), a, k);
+    if (style === 'waterfall') return smoke.pour(d.copy(c).addScaledVector(side, (Math.random() - .5) * .02), a, k, aim);
     if (style === 'plain') return smoke.exhale(d.copy(c).addScaledVector(a, j), a, k, f);
     const nose = style === 'nose' || Math.random() < .55;
     if (nose) { d.copy(head.mouth).addScaledVector(up, .028).addScaledVector(head.fwd, .012).addScaledVector(side, s * .008); b.copy(head.fwd).multiplyScalar(.45).addScaledVector(up, -.8).addScaledVector(side, s * .28).normalize(); return smoke.exhale(d, b, k, f * (style === 'leak' ? .3 : .8), .45); }
     d.copy(c).addScaledVector(side, s * .02); b.copy(a).multiplyScalar(.55).addScaledVector(side, s * .85).addScaledVector(up, .1).normalize(); smoke.exhale(d, style === 'leak' ? a : b, k, f, .5);
   }
   function aims() { // 시선이 트레이 윗면을 지나는지
-    station.worldToLocal(d.copy(head.mouth)); station.worldToLocal(b.copy(head.mouth).add(head.fwd)).sub(d); if (b.y > -.05) return false; const t = -d.y / b.y; return t > 0 && t < 1.4 && Math.abs(d.x + b.x * t) < TRAY.w / 2 && Math.abs(d.z + b.z * t) < TRAY.d / 2;
+    station.worldToLocal(d.copy(head.mouth)); station.worldToLocal(b.copy(head.mouth).add(head.fwd)).sub(d); if (b.y > -.05) return false; const t = -d.y / b.y; const x = d.x + b.x * t, z = d.z + b.z * t; if (!(t > 0 && t < 1.4 && Math.abs(x) < TRAY.w / 2 && Math.abs(z) < TRAY.d / 2)) return false;
+    station.localToWorld(aim.set(clamp(x, -TRAY.w / 2 + .1, TRAY.w / 2 - .1), 0, clamp(z, -TRAY.d / 2 + .08, TRAY.d / 2 - .08))); return true;
   }
   function extras(dt, out, pitch, drawing) {
     quiet = lungs.amount > .2 && !drawing && !out.emit && !out.pulse ? quiet + dt : 0;
@@ -117,6 +118,7 @@ export function createSmoking(ctx, hold) {
 
   const movers = [];
   return Object.assign(self, {
+    use(product) { k = product.smoke; }, // 지금 머금은 연기의 제품
     setMode(m) { Object.assign(lungs, new Lungs({ mode: m })); quiet = acc = strength = 0; ignore = false; self.french = false; },
     update(dt) {
       T += dt; cutter(); breathe(dt); fire(dt); moveAsh(dt);

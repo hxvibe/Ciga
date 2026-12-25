@@ -67,8 +67,8 @@ export class Smoke {
   }
 
   // 무거운 연기: 아래로 흘러 트레이에 깔린다
-  pour(pos, dir, k) {
-    _v.copy(dir).multiplyScalar(rnd(.28, .42)); _v.x += rnd(-.04, .04); _v.z += rnd(-.04, .04);
+  pour(pos, dir, k, to = null) { // to: 떨어질 곳
+    _v.copy(dir).multiplyScalar(rnd(.28, .42)); if (to) { _v.x = (to.x - pos.x) * 1.5; _v.z = (to.z - pos.z) * 1.5; _v.y = Math.min(_v.y, -.15); } _v.x += rnd(-.04, .04); _v.z += rnd(-.04, .04);
     this.spawn(pos, _v, { life: rnd(5, 7), s0: .012, s1: rnd(.06, .1) * k.size, alpha: .26 * k.alpha, rise: -.5, drag: 1.1, turb: .03, heavy: true });
   }
 
@@ -121,10 +121,10 @@ export class Smoke {
     p.vx = p.vx * d + tb * (Math.sin(Y * 1.3 + Z) + .5 * Math.sin(Y * 2.9 + X * 1.7 + T));
     p.vy = p.vy * d + (p.rise + p.turb * .35 * Math.sin(X * 1.1 + Z * 1.4 + T * .6)) * dt;
     p.vz = p.vz * d + tb * (Math.cos(Y * 1.2 + X) + .5 * Math.sin(Y * 2.3 + Z * 1.9 - T));
-    for (const m of movers) { // 손으로 휘저을 수 있다
+    for (const m of movers) { // 손으로 휘저을 수 있다. 바닥에 깔린 연기는 덜 밀린다
       if (m.speed < .25) continue;
       const dx = p.x - m.pos.x, dy = p.y - m.pos.y, dz = p.z - m.pos.z, r2 = dx * dx + dy * dy + dz * dz;
-      if (r2 < .022) { const q = (1 - r2 / .022) * Math.min(.3, dt * 7); p.vx += m.vel.x * q; p.vy += m.vel.y * q; p.vz += m.vel.z * q; }
+      if (r2 < .022) { const q = (1 - r2 / .022) * Math.min(.3, dt * 7) * (p.floor ? .12 : 1); p.vx += m.vel.x * q; p.vz += m.vel.z * q; if (!p.floor) p.vy += m.vel.y * q; }
     }
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.heavy && this.tray) this.settle(p);
@@ -133,7 +133,7 @@ export class Smoke {
     const { object: o, w, d } = this.tray; o.worldToLocal(_q.set(p.x, p.y, p.z));
     const over = Math.abs(_q.x) < w / 2 && Math.abs(_q.z) < d / 2; p.floor = false;
     if (!over || _q.y > .012 || _q.y < -.08) return;
-    if (!p.landed) { p.landed = true; const a = rnd(0, TAU), s = rnd(.03, .13); p.vx = p.vx * .4 + Math.cos(a) * s; p.vz = p.vz * .4 + Math.sin(a) * s; p.drag = .5; }
+    if (!p.landed) { p.landed = true; const a = rnd(0, TAU), s = rnd(.02, .08); p.vx = p.vx * .25 + Math.cos(a) * s; p.vz = p.vz * .25 + Math.sin(a) * s; p.drag = .8; }
     p.floor = true; p.vy = 0; p.y = o.matrixWorld.elements[13] + .012;
   }
 
@@ -178,8 +178,8 @@ export class Smoke {
   findVortex(movers) {
     if (this.vortices.length) return;
     for (const m of movers) {
-      if (m.vel.y < .5) continue; this.tray.object.worldToLocal(_q.copy(m.pos)); if (_q.y > .1 || _q.y < -.03) continue;
-      const near = this.p.filter((p) => p.floor && Math.hypot(p.x - m.pos.x, p.z - m.pos.z) < .17); if (near.length < 20) continue;
+      if (m.vel.y < .5) continue; this.tray.object.worldToLocal(_q.copy(m.pos)); if (_q.y > .14 || _q.y < -.03) continue;
+      const near = this.p.filter((p) => p.floor && Math.hypot(p.x - m.pos.x, p.z - m.pos.z) < .26); if (near.length < 20) continue;
       const v = { x: m.pos.x, z: m.pos.z, y: this.tray.object.matrixWorld.elements[13], age: 0 }; this.vortices.push(v);
       near.forEach((p, i) => { p.vortex = v; p.floor = false; p.ang = Math.atan2(p.z - v.z, p.x - v.x); p.h = -i / near.length * .3; p.dist = Math.hypot(p.x - v.x, p.z - v.z); p.t = Math.min(p.t, 1.4); p.life = 5; p.s1 = Math.min(p.s1, .05); });
       return;

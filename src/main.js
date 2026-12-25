@@ -89,7 +89,7 @@ function frame(now, xr) {
 
 /* ---------- 첫 화면 ---------- */
 function resize() { if (renderer.xr.isPresenting) return; const el = $('view'), w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-function preview() { const s = Math.sin(time * .16) * .1, wide = Math.max(1, 1.05 / camera.aspect); camera.position.set(s, 1.36, 1.16 * wide); camera.lookAt(0, 1.12, -.05); head.pos.set(0, 1.4, 6); head.mouth.set(0, 1.3, 6); }
+function preview() { const s = Math.sin(time * .16) * .1, wide = Math.max(1, 1.05 / camera.aspect); camera.position.set(s, 1.4, 1.34 * wide); camera.lookAt(0, 1.15, -.05); head.pos.set(0, 1.4, 6); head.mouth.set(0, 1.3, 6); }
 function landing() { mode = null; placed = false; look(); shelf.folded = false; station.position.set(0, .82, 0); station.rotation.y = 0; world.position.set(0, 0, .5); world.rotation.y = 0; station.updateMatrixWorld(true); }
 function look() {
   const mr = mode === 'mr'; world.visible = !mr; station.table.visible = !mr; scene.environmentIntensity = mr ? .75 : .32; hemi.intensity = mr ? 1.3 : .35; key.intensity = mr ? 1.5 : .7;
@@ -130,8 +130,11 @@ $('mic').onclick = calibrate; $('mr').onclick = () => start('mr'); $('vr').oncli
 new ResizeObserver(resize).observe($('view')); resize(); landing(); renderer.setAnimationLoop(frame);
 
 // 자동 시험과 문제 확인용
+const byId = (id) => products.find((p) => p.id === id); smoking.kind = (id) => smoking.use(byId(id));
 window.__ciga = {
+  endXR: () => renderer.xr.getSession()?.end(), refSpace: () => renderer.xr.getReferenceSpace(),
+  placeForTest(id) { const p = new Pack(byId(id)); ctx.items.push(p); station.add(p.group); p.group.position.set(-.3, .02, -.12); p.group.updateMatrixWorld(true); const f = shelf.folded; shelf.folded = true; hold.placePack(p); shelf.folded = f; return p; },
   station, shelf, hands, head, smoke, lungs, hold, smoking, products, V3: THREE.Vector3, Q4: THREE.Quaternion, ASH: ASH.pos, info: renderer.info, ctx,
   get tools() { return ctx.tools; }, get items() { return ctx.items; }, get mode() { return mode; }, get placed() { return placed; }, get frames() { return frames; }, get time() { return time; }, get dt() { return dt; }, get notice() { return noticeT > 0 ? notice : ''; },
-  give(id, hand, grip) { const it = hold.newStick(products.find((p) => p.id === id)); scene.add(it.group); it.group.position.copy(hand.pos); it.group.updateMatrixWorld(); hold.grab(it, hand, grip); return it; },
+  give(id, hand, grip) { const it = hold.newStick(byId(id)); scene.add(it.group); it.group.position.copy(hand.pos); it.group.updateMatrixWorld(); hold.grab(it, hand, grip); return it; },
 };

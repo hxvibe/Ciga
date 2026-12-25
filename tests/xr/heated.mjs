@@ -1,0 +1,11 @@
+import { check, finish } from './_lib.mjs';
+import { start } from './_harness.mjs';
+const { run, errors, shot } = await start({ mic: false, shelf: false, mode: 'vr' });
+check('가열식 갑을 놓기 전에는 기기가 없다', await run(() => !__ciga.tools.device.group.visible));
+check('갑을 놓으면 그 제품의 기기가 나온다', await run(async () => { __ciga.placeForTest('iqos'); await G.frame(4); const d = __ciga.tools.device; return d.group.visible && d.name === '아이코스 일루마 i'; })); await shot('device');
+check('스틱을 구멍에 대면 꽂힌다', await run(async () => { const it = window.it = await G.give('right', 'iqos', { lit: false }), d = __ciga.tools.device; await G.move('right', () => d.world(new __ciga.V3(0, 0, .025), new __ciga.V3()), { read: () => it.world(it.tip, new __ciga.V3()), tol: .012, stop: () => it.state === 'inserted' }); await G.frame(3); return it.state === 'inserted' && d.stick === it; }));
+check('예열 전에는 연기가 없다', await run(async () => { await G.pinch('right', false); const d = __ciga.tools.device; await G.until(() => d.heater.state === 'heating', 3); await G.move('left', () => d.world(d.grip, new __ciga.V3())); await G.pinch('left', true); if (G.h('left').item !== d) return false; await G.toMouth('left', d); await G.frame(20); return __ciga.lungs.amount === 0; }), await run(() => G.h('left').item?.type));
+check('준비되면 빨리고 불과 재가 생기지 않는다', await run(async () => { const h = __ciga.tools.device.heater; h.t = 19.8; await G.until(() => h.state === 'ready', 3); await G.until(() => __ciga.lungs.amount > .3, 4); return __ciga.lungs.amount > .3 && !it.lit && it.comb.ash === 0; }));
+check('떼면 연기가 나온다', await run(async () => { await G.away('left'); return G.until(() => __ciga.smoke.p.filter((p) => p.drag === 1.9).length > 5, 4); }));
+check('스틱을 빼면 다시 꽂을 수 없는 다 쓴 스틱이다', await run(async () => { const d = __ciga.tools.device; await G.move('right', () => it.world(new __ciga.V3(0, 0, .008), new __ciga.V3())); await G.pinch('right', true); return G.h('right').item === it && it.spent && !d.stick && d.heater.state === 'empty'; }));
+check('오류가 없다', !errors.length, errors.join(' | ')); finish();

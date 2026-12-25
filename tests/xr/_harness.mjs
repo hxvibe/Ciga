@@ -38,9 +38,10 @@ export async function start({ mode = 'mr', input = 'hand', mic = true, prop = fa
     G.dev = (s) => (input === 'hand' ? __d.hands : __d.controllers)[s];
     G.v = (o) => new __ciga.V3(o.x, o.y, o.z);
     // read()가 돌려주는 점이 target에 오도록 손을 옮긴다. speed: m/s
-    G.move = async (s, target, { read = () => G.aim(s), speed = 1.6, tol = .004, max = 260 } = {}) => {
+    G.move = async (s, target, { read = () => G.aim(s), speed = 1.6, tol = .004, max = 260, stop = null } = {}) => {
       const d = G.dev(s);
       for (let i = 0; i < max; i++) {
+        if (stop?.()) return true;
         const t = typeof target === 'function' ? target() : target, e = G.v(t).sub(read()); if (e.length() < tol) return true;
         e.clampLength(0, speed * __ciga.dt); d.position.set(d.position.x + e.x, d.position.y + e.y, d.position.z + e.z); await G.frame();
       }

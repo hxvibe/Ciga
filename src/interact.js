@@ -142,7 +142,11 @@ export function createInteraction(ctx) {
     const it = h.item; if (self.propMode && it instanceof Stick && it.state === 'held') return true;
     if (h.grip === 'scissor') return h.scissor; return h.pinch || (it.rigid && h.fist); // 엄지를 들어 라이터를 켤 때 놓치지 않게
   }
+  function matchSides() {
+    for (const h of hands) if (h.joined) { h.joined = false; const side = h.src?.handedness, other = hands.find((g) => g !== h); if (side && h.side !== side && other.side === side) h.takeOver(other); h.side = side; }
+  }
   function updateHands(dt) {
+    matchSides();
     for (const h of hands) {
       h.update(dt); const it = h.item;
       if (!h.tracked) {
@@ -253,5 +257,5 @@ export function createInteraction(ctx) {
   function setProp(on) { self.propMode = on; station.buttons.find((x) => x.id === 'putdown').mesh.visible = on; }
   function putDown() { for (const h of hands) if (h.item instanceof Stick && h.item.state === 'held') { const it = h.item; h.item = null; it.hand = null; drop(it, V()); } }
 
-  return Object.assign(self, { grab, release, drop, trash, remove, reset, setProp, putDown, newStick, boxDist, planeY: setY, update(dt, active) { if (active) { updateHands(dt); drag(); } moveItems(dt); buttons(); } });
+  return Object.assign(self, { grab, release, placePack, drop, trash, remove, reset, setProp, putDown, newStick, boxDist, planeY: setY, update(dt, active) { if (active) { updateHands(dt); drag(); } moveItems(dt); buttons(); } });
 }

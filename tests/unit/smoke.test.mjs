@@ -40,3 +40,10 @@ test('깔린 연기가 없으면 손을 들어도 소용돌이가 없다', () =>
 test('평범한 날숨은 도넛이나 덩어리를 만들지 않는다', () => { const s = new Smoke(); for (let i = 0; i < 100; i++) s.exhale(M, F, K, .5); run(s, 1); assert.equal(s.rings.length + s.balls.length + s.vortices.length, 0); });
 test('입자는 640개를 넘지 않고 숫자가 깨지지 않는다', () => { const s = new Smoke(); s.tray = tray(); assert.equal(MAX, 640); for (let i = 0; i < 300; i++) { s.exhale(M, F, K, 1); s.pour(M, V(0, -1, 0), K); s.wisp(M); if (i % 10 === 0) s.addRing(M, F, { k: K }); s.update(DT, [hand(M, V(1, 1, 1))]); assert.ok(s.p.length <= 640); } assert.ok(s.p.every((p) => Number.isFinite(p.x + p.y + p.z))); });
 test('시간이 지나면 모두 사라진다', () => { const s = new Smoke(); s.addRing(M, F, { k: K }); s.addBall(M, F, K); for (let i = 0; i < 30; i++) s.exhale(M, F, K, .5); run(s, 12); assert.equal(s.p.length + s.rings.length + s.balls.length, 0); });
+test('폭포: 입이 트레이보다 앞에 있어도 바라본 곳에 닿는다', () => { const s = new Smoke(); s.tray = tray(); s.tray.object.position.set(0, 1, -.56); s.tray.object.updateMatrixWorld(true); const m = V(0, 1.42, 0), to = V(0, 1, -.5); for (let i = 0; i < 90; i++) { s.pour(m, V(0, -.7, -.7), K, to); s.update(DT, []); } run(s, 1.5); const f = s.p.filter((p) => p.floor); assert.ok(f.length > s.p.length * .5 && f.length >= 20, `${f.length}/${s.p.length}`); });
+test('깔린 연기 속으로 손을 빠르게 넣어도 다 흩어지지 않고, 이어 들어 올리면 소용돌이가 된다', () => {
+  const s = new Smoke(); s.tray = tray(); for (let i = 0; i < 100; i++) { if (i % 3 === 0) s.pour(V(0, 1.2, -.35), V(0, -1, -.1).normalize(), K); s.update(DT, []); } run(s, .6);
+  for (let i = 0; i < 10; i++) s.update(.05, [hand(V(.45 - i * .05, .91, -.4), V(-3, 0, 0))]);
+  s.update(DT, [hand(V(0, .95, -.4), V(0, .6, 0))]); assert.equal(s.vortices.length, 1, `${s.p.filter((p) => p.floor).length}`);
+});
+test('손바닥이 트레이 위 12cm에 있어도 훑어 올리면 소용돌이가 된다', () => { const s = new Smoke(); s.tray = tray(); for (let i = 0; i < 90; i++) { s.pour(V(0, 1.2, -.35), V(0, -1, -.1).normalize(), K); s.update(DT, []); } run(s, .4); s.update(DT, [hand(V(0, 1.02, -.4), V(0, .6, 0))]); assert.equal(s.vortices.length, 1); });

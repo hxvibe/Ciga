@@ -1,0 +1,12 @@
+import { check, finish } from './_lib.mjs';
+import { start } from './_harness.mjs';
+import { breathTools } from './_breath.mjs';
+const { run, errors, shot } = await start({ mode: 'vr', shelf: false }); await breathTools(run);
+check('진짜 마이크 소리로 "후-" 불면 연기가 나온다', await run(async () => { await G.fill(); const n = __ciga.smoke.p.length; await G.blow(1, .25); return __ciga.smoke.p.length > n + 20 && __ciga.lungs.amount < .8; }));
+check('짧게 세 번 끊으면 도넛 세 개', await run(async () => { await G.fill(); __ciga.smoke.rings.length = 0; for (let i = 0; i < 3; i++) await G.breath(.12, .5); return __ciga.smoke.rings.length === 3; }), await run(() => __ciga.smoke.rings.length)); await shot('rings');
+check('세고 짧게 불면 작은 도넛', await run(async () => { await G.fill(); await G.breath(.12, .9); return __ciga.smoke.rings.at(-1)?.small === true; }));
+check('약하고 짧게 불면 덩어리가 뜬다', await run(async () => { await G.fill(.5); await G.breath(.12, .2); return __ciga.smoke.balls.length === 1; }));
+check('고개를 내밀면 다시 삼킨다', await run(async () => { const a = __ciga.lungs.amount, b = __ciga.smoke.balls[0]; await G.frame(3); for (let i = 0; i < 25 && !b.to; i++) { __d.position.set(0, 1.5, __d.position.z - .9 * __ciga.dt); await G.frame(); } const ok = !!b.to && __ciga.lungs.amount > a; __d.position.set(0, 1.5, 0); await G.frame(4); return ok; }));
+check('고개를 숙이고 불면 코로 나온다', await run(async () => { await G.head({ pitch: -32, pos: [0, 1.5, -1.5] }); await G.fill(); await G.breath(.7, .5); return __ciga.smoking.style; }) === 'nose', await run(() => __ciga.smoking.style)); await shot('nose');
+check('고개를 숙이고 세게 불면 드래곤', await run(async () => { await G.fill(); await G.breath(.9, 1); return __ciga.smoking.style; }) === 'dragon', await run(() => __ciga.smoking.style)); await shot('dragon');
+check('오류가 없다', !errors.length, errors.join(' | ')); finish();
