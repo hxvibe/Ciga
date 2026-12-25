@@ -58,6 +58,8 @@ export async function start({ mode = 'mr', input = 'hand', mic = true, prop = fa
     G.give = async (s, id = 'marlboro', { lit = true, grip = 'pinch' } = {}) => { await G.move(s, G.v(__ciga.head.pos).add(new __ciga.V3(s === 'right' ? .22 : -.22, -.35, -.35))); if (grip === 'pinch') await G.pinch(s, true); else await G.scissor(s, true); const it = __ciga.give(id, G.h(s), grip); if (lit) it.comb.light(); await G.frame(8); return it; };
     G.scissor = async (s, on) => { const d = G.dev(s); d.poseId = 'peace'; await G.frame(3); if (on) { d.setFingerPose('index', 'flat', 1); d.setFingerPose('middle', 'flat', 1); } await G.until(() => G.h(s).scissor === on, 3); };
     G.toMouth = (s, it, opt) => G.move(s, () => __ciga.head.mouth, { read: () => it.world(it.mouth, new __ciga.V3()), tol: .012, ...opt });
+    // 손목을 돌려 쥔 담배의 불붙은 끝이 비스듬히 아래를 보게 한다. 세워서는 재떨이에 끝이 닿지 않는다
+    G.tipDown = async (s) => { const T = __ciga, it = G.h(s).item, d = G.dev(s); for (let i = 0; i < 2; i++) { const a = new T.V3(0, 0, 1).applyQuaternion(it.group.quaternion), b = new T.V3(s === 'right' ? -.5 : .5, -.75, -.3).normalize(), q = new T.Q4().setFromUnitVectors(a, b).multiply(new T.Q4(d.quaternion.x, d.quaternion.y, d.quaternion.z, d.quaternion.w)); d.quaternion.set(q.x, q.y, q.z, q.w); await G.frame(10); } };
     G.away = (s) => G.move(s, G.v(__ciga.head.pos).add(new __ciga.V3(s === 'right' ? .25 : -.25, -.3, -.35)), { tol: .02 });
     __ciga.shelf.folded = !shelf; await G.until(() => G.h('left')?.tracked && G.h('right')?.tracked); await G.measure('left'); await G.measure('right');
   }, { input, shelf });

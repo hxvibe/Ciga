@@ -8,13 +8,15 @@ import { Smoke } from './smoke.js';
 import { buildWorld } from './world.js';
 import { createInteraction } from './interact.js';
 import { createSmoking } from './smoking.js';
+import { Physics, loadPhysics } from './physics.js';
+import { Room, trayOn } from './room.js';
 import { openMic } from './mic.js';
 import { Calibrator } from './calibration.js';
 import { BreathDetector, STEP } from './breath.js';
 import { initAudio, audioContext, setLoop } from './audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, $ = (id) => document.getElementById(id);
-const a = V(), m4 = new THREE.Matrix4();
+const a = V();
 
 /* ---------- 장면 ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -29,7 +31,7 @@ shelf.position.set(0, .12, .0); shelf.rotation.x = -.1; station.add(shelf); smok
 /* ---------- 손 ---------- */
 const url = (p) => new URL(p, document.baseURI).href, skin = new THREE.MeshStandardMaterial({ color: 0xc58a68, roughness: .62 });
 const occluder = new THREE.MeshBasicMaterial({ colorWrite: false }); // MR: 실제 손이 가상 물체를 가리도록 깊이만 기록
-let mode = null, placed = false, frames = 0, time = 0, dt = .014, notice = '', noticeT = 0;
+let mode = null, placed = false, onDesk = false, frames = 0, time = 0, dt = .014, notice = '', noticeT = 0;
 const handMeshes = new Set(), styleHand = (m) => { m.material = mode === 'mr' ? occluder : skin; m.renderOrder = mode === 'mr' ? -5 : 0; };
 const handFactory = new THREE.XRHandModelFactory(null, (o) => o.traverse((m) => { if (m.isSkinnedMesh) { handMeshes.add(m); styleHand(m); } })).setPath(url('assets/generic-hand/'));
 const ctrlFactory = new THREE.XRControllerModelFactory(new THREE.GLTFLoader()).setPath(url('assets'));
@@ -37,24 +39,22 @@ const hands = [0, 1].map((i) => new Hand(renderer, scene, i, handFactory, ctrlFa
 const head = { pos: V(0, 1.4, 0), prev: V(), vel: V(), quat: new THREE.Quaternion(), fwd: V(0, 0, -1), mouth: V() };
 
 const say = (t, s = 3.5) => { notice = t; noticeT = s; };
-const ctx = { scene, station, shelf, smoke, hands, head, flame, flameLight, say, planeUnder, mic: null, detector: null, focus: null };
+await loadPhysics(); const physics = new Physics(), room = new Room(scene, physics); physics.setTray(station.solids());
+const ctx = { scene, station, shelf, smoke, hands, head, flame, flameLight, say, physics, room, mic: null, detector: null, focus: null };
 const hold = createInteraction(ctx), smoking = createSmoking(ctx, hold), { lungs } = smoking;
 
-// 공간 설정에서 인식한 수평면(책상 등) 중 트레이 바로 아래 것을 찾는다
-function planeUnder(p) {
-  const f = mode === 'mr' && renderer.xr.getFrame(), ref = renderer.xr.getReferenceSpace(); if (!f?.detectedPlanes) return null; let best = null, bd = .15;
-  for (const pl of f.detectedPlanes) {
-    if (pl.orientation && pl.orientation !== 'horizontal') continue; const pose = f.getPose(pl.planeSpace, ref); if (!pose) continue;
-    m4.fromArray(pose.transform.matrix); const y = m4.elements[13], l = a.set(p.x, y, p.z).applyMatrix4(m4.invert()), P = pl.polygon; let inside = false;
-    for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > l.z) !== (P[j].z > l.z) && l.x < (P[j].x - P[i].x) * (l.z - P[i].z) / (P[j].z - P[i].z) + P[i].x) inside = !inside;
-    if (inside && y > .25 && Math.abs(y - p.y) < bd) { bd = Math.abs(y - p.y); best = y; }
-  }
-  return best;
-}
+// 트레이 자리. MR이고 공간 설정에 책상이 있으면 그 책상 위, 아니면 앞에 띄운다
 function placeStation() {
   a.copy(head.fwd).setY(0).normalize(); if (!(a.lengthSq() > .5)) a.set(0, 0, -1);
-  station.position.copy(head.pos).addScaledVector(a, .56); hold.planeY(clamp(head.pos.y - .5, .5, 1.12)); station.rotation.y = Math.atan2(-a.x, -a.z); station.updateMatrixWorld(true);
+  const desk = mode === 'mr' && trayOn(room.desks, head.pos, a, TRAY); onDesk = !!desk;
+  if (desk) { station.position.set(desk.x, 0, desk.z); hold.planeY(desk.y + .014); station.rotation.y = desk.yaw; }
+  else { station.position.copy(head.pos).addScaledVector(a, .56); hold.planeY(clamp(head.pos.y - .5, .5, 1.12)); station.rotation.y = Math.atan2(-a.x, -a.z); } station.updateMatrixWorld(true);
   world.position.set(head.pos.x, 0, head.pos.z); world.rotation.y = station.rotation.y; placed = true;
+}
+// 공간 설정은 시작하고 조금 뒤에 들어온다. 그때 아직 트레이를 옮기지 않았으면 진짜 책상으로 옮긴다
+function readRoom(xr) {
+  if (mode !== 'mr') return; if (room.update(xr, renderer.xr.getReferenceSpace(), dt) === 'ask') { say('방의 공간 설정이 없어요. 설정하면 진짜 책상과 바닥에 물건이 놓여요.', 7); renderer.xr.getSession()?.initiateRoomCapture?.().catch(() => {}); }
+  if (!room.changed) return; room.changed = false; if (placed && !onDesk && !hold.moved && trayOn(room.desks, head.pos, a.copy(head.fwd).setY(0).normalize(), TRAY)) { placeStation(); say('진짜 책상 위에 트레이를 놓았어요.', 4); }
 }
 
 /* ---------- 안내판 ---------- */
@@ -64,7 +64,7 @@ const TIPS = {
   insert: '스틱 끝을 기기 구멍에 꽂으세요.', heat: '예열 중이에요.', done: '다 탔어요. 재떨이 위에서 놓으면 버려져요.', doneHeated: '다 피웠어요. 스틱을 빼서 재떨이에 버리세요.',
 };
 function board(dt) {
-  noticeT -= dt; const held = hands.map((h) => h.item).find((i) => i?.type === 'smoke') || ctx.items.find((i) => i.state === 'lips'), pack = hands.map((h) => h.item).find((i) => i instanceof Pack) || station.slots.map((s) => s.item).find(Boolean);
+  noticeT -= dt; const held = hands.map((h) => h.item).find((i) => i?.type === 'smoke') || ctx.items.find((i) => i.state === 'lips'), pack = hands.map((h) => h.item).find((i) => i instanceof Pack) || hold.packs()[0];
   const p = held?.product || pack?.product; let title = p?.name ?? '담배를 고르세요', sub = p?.maker ?? '', hint = pack ? TIPS.pull : TIPS.pick;
   if (held?.isDevice) { title = held.name ?? title; const s = held.heater.state; hint = s === 'empty' ? TIPS.insert : s === 'done' ? TIPS.doneHeated : s === 'ready' ? breathTip() : TIPS.heat; }
   else if (held) hint = held.heated ? (held.used ? TIPS.done : TIPS.insert) : !held.cut ? TIPS.cut : held.spent ? TIPS.done : held.lit ? breathTip() : TIPS.light;
@@ -83,6 +83,7 @@ function frame(now, xr) {
       const p = pose.transform.position, o = pose.transform.orientation; head.pos.set(p.x, p.y, p.z); head.quat.set(o.x, o.y, o.z, o.w); head.fwd.set(0, 0, -1).applyQuaternion(head.quat); head.mouth.set(0, -.075, -.03).applyQuaternion(head.quat).add(head.pos);
       if (frames === 0) head.prev.copy(head.pos); head.vel.lerp(a.subVectors(head.pos, head.prev).divideScalar(dt), .4); head.prev.copy(head.pos); if (!placed && frames > 8) placeStation(); frames++;
     }
+    readRoom(xr);
   } else preview();
   station.setHeight(station.position.y); station.updateMatrixWorld(); hold.update(dt, placed); smoking.update(dt); board(dt); renderer.render(scene, camera);
 }
@@ -90,7 +91,7 @@ function frame(now, xr) {
 /* ---------- 첫 화면 ---------- */
 function resize() { if (renderer.xr.isPresenting) return; const el = $('view'), w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 function preview() { const s = Math.sin(time * .16) * .1, wide = Math.max(1, 1.05 / camera.aspect); camera.position.set(s, 1.4, 1.34 * wide); camera.lookAt(0, 1.15, -.05); head.pos.set(0, 1.4, 6); head.mouth.set(0, 1.3, 6); }
-function landing() { mode = null; placed = false; look(); shelf.folded = false; station.position.set(0, .82, 0); station.rotation.y = 0; world.position.set(0, 0, .5); world.rotation.y = 0; station.updateMatrixWorld(true); }
+function landing() { mode = null; room.reset(); placed = false; look(); shelf.folded = false; station.position.set(0, .82, 0); station.rotation.y = 0; world.position.set(0, 0, .5); world.rotation.y = 0; station.updateMatrixWorld(true); }
 function look() {
   const mr = mode === 'mr'; world.visible = !mr; station.table.visible = !mr; scene.environmentIntensity = mr ? .75 : .32; hemi.intensity = mr ? 1.3 : .35; key.intensity = mr ? 1.5 : .7;
   smoke.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); smoke.sheets.material.uniforms.tint.value.set(mr ? 0xeef0f5 : 0xc3c9d6); handMeshes.forEach(styleHand); setLoop('city', mode === 'vr' ? .5 : 0);
@@ -113,10 +114,10 @@ function calibrating() {
 
 async function start(m) {
   try {
-    initAudio(); const session = await navigator.xr.requestSession(m === 'mr' ? 'immersive-ar' : 'immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', ...(m === 'mr' ? ['plane-detection'] : [])] });
-    cal = null; $('mic').disabled = false; mode = m; placed = false; frames = 0; hold.reset(); hold.setProp($('prop').checked); noticeT = 0; shelf.folded = false; smoking.setMode(ctx.mic && ctx.detector ? 'mic' : 'auto'); look();
+    initAudio(); const session = await navigator.xr.requestSession(m === 'mr' ? 'immersive-ar' : 'immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', ...(m === 'mr' ? ['plane-detection', 'mesh-detection'] : [])] });
+    cal = null; $('mic').disabled = false; mode = m; placed = onDesk = hold.moved = false; frames = 0; room.reset(); hold.reset(); hold.setProp($('prop').checked); noticeT = 0; shelf.folded = false; smoking.setMode(ctx.mic && ctx.detector ? 'mic' : 'auto'); look();
     session.addEventListener('end', () => { for (const h of hands) { h.src = null; h.item = null; } hold.dragging = null; hold.reset(); for (const l of ['draw', 'crackle', 'flame', 'exhale']) setLoop(l, 0); smoking.setMode('auto'); landing(); resize(); });
-    await renderer.xr.setSession(session); renderer.xr.getReferenceSpace()?.addEventListener('reset', () => { placed = false; frames = 0; });
+    await renderer.xr.setSession(session); renderer.xr.getReferenceSpace()?.addEventListener('reset', () => { placed = false; frames = 0; room.reset(); });
   } catch (e) { console.error(e); landing(); $('status').textContent = `시작하지 못했어요: ${e.message}`; }
 }
 $('mic').onclick = calibrate; $('mr').onclick = () => start('mr'); $('vr').onclick = () => start('vr');
@@ -134,7 +135,7 @@ const byId = (id) => products.find((p) => p.id === id); smoking.kind = (id) => s
 window.__ciga = {
   camera: () => renderer.xr.getCamera(), scene, THREE, endXR: () => renderer.xr.getSession()?.end(), refSpace: () => renderer.xr.getReferenceSpace(),
   placeForTest(id) { const p = new Pack(byId(id)); ctx.items.push(p); station.add(p.group); p.group.position.set(-.3, .02, -.12); p.group.updateMatrixWorld(true); const f = shelf.folded; shelf.folded = true; hold.placePack(p); shelf.folded = f; return p; },
-  station, shelf, hands, head, smoke, lungs, hold, smoking, products, V3: THREE.Vector3, Q4: THREE.Quaternion, ASH: ASH.pos, info: renderer.info, ctx,
+  station, shelf, hands, head, smoke, lungs, hold, smoking, products, physics, room, V3: THREE.Vector3, Q4: THREE.Quaternion, ASH: ASH.pos, info: renderer.info, ctx,
   get tools() { return ctx.tools; }, get items() { return ctx.items; }, get mode() { return mode; }, get placed() { return placed; }, get frames() { return frames; }, get time() { return time; }, get dt() { return dt; }, get notice() { return noticeT > 0 ? notice : ''; },
   give(id, hand, grip) { const it = hold.newStick(byId(id)); scene.add(it.group); it.group.position.copy(hand.pos); it.group.updateMatrixWorld(); hold.grab(it, hand, grip); return it; },
 };

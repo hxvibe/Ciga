@@ -2,12 +2,9 @@
 import * as THREE from '../vendor/three.js';
 import { SpreadMeter, along, spreadOf } from './fingergrip.js';
 import { FingerCaps, fitBones, RADII } from './handfit.js';
+import { Grip, pinches } from './letgo.js';
 
 const V = () => new THREE.Vector3();
-const PINCH_ON = .021, PINCH_OFF = .045;      // 엄지-검지 끝 거리(m)
-const SCISSOR_OFF = .042, SCISSOR_IDLE = .036; // 검지-중지 벌어진 정도(m). 쥐고 있을 때, 빈손일 때
-const SCISSOR_DELAY = .16;                    // 두 손가락은 서로 가려 인식이 자주 튄다
-const RELEASE_DELAY = .1;                     // 트래킹 떨림으로 놓치는 것 방지
 const FIST = .115;                            // 손목-중지 끝 거리. 이보다 가까우면 주먹 쥔 손
 const FINGERS = Object.keys(RADII);
 const _a = V(), _b = V(), _q = new THREE.Quaternion();
@@ -17,12 +14,12 @@ export class Hand {
     this.src = null; this.side = null; this.joined = false; this.tracked = false; this.isHand = false; this.lost = 0;
     this.pos = V(); this.quat = new THREE.Quaternion(); this.vel = V(); this.speed = 0; this.prev = V(); this.fresh = true;
     this.dorsal = V(); this.fwd = V(); this.poke = V(); this.pinchPos = V(); this.scissorPos = V();
-    this.pinch = false; this.pinchStart = false; this.pinchEnd = false; this.pinchOff = 0;
-    this.scissor = false; this.scissorStart = false; this.scissorEnd = false; this.scissorOff = 0; this.meter = new SpreadMeter(); this.gap = 1; this.depth = .5; // gap: 검지와 중지 사이, depth: 담배를 끼운 깊이(fingergrip.js)
+    this.pinch = false; this.pinchStart = false; this.pinchEnd = false; this.pinchGrip = new Grip('pinch'); this.lips = false; // lips: 쥔 것이 입가에 있다
+    this.scissor = false; this.scissorStart = false; this.scissorEnd = false; this.scissorGrip = new Grip('scissor'); this.meter = new SpreadMeter(); this.gap = 1; this.depth = .5; // gap: 검지와 중지 사이, depth: 담배를 끼운 깊이(fingergrip.js)
     this.index = [V(), V(), V()]; this.middle = [V(), V(), V()];
     this.item = null; this.grip = 'pinch'; this.stickY = 0;
     this.wrist = V(); this.prevQ = new THREE.Quaternion(); this.angVel = V(); this.wristSpeed = 0; this.palm = V(); this.fist = false;
-    this.thumb = V(); this.thumbLocal = V(); this.prevThumb = V(); this.thumbSpeed = 0; this.rollStep = 0; // rollStep: 이번 장면에서 손목이 비틀린 각도
+    this.thumb = V(); this.thumbLocal = V(); this.indexLocal = V(); this.thumbMark = V(); this.indexMark = V(); this.reach = 1; this.prevThumb = V(); this.thumbSpeed = 0; this.rollStep = 0; // rollStep: 이번 장면에서 손목이 비틀린 각도
 
     this.fingers = new FingerCaps(); this.caps = null; // 손가락 마디 (연기가 부딪힌다). 컨트롤러면 null
 
@@ -82,23 +79,21 @@ export class Hand {
     this.scissorPos.copy(along(this.index, this.depth)).add(along(this.middle, this.depth)).multiplyScalar(.5);
     this.poke.copy(index);
 
-    const d = thumb.distanceTo(index);
-    if (!this.pinch && d < PINCH_ON) { this.pinch = this.pinchStart = true; this.pinchOff = 0; }
-    else if (this.pinch) {
-      this.pinchOff = d > PINCH_OFF ? this.pinchOff + dt : 0;
-      if (this.pinchOff > RELEASE_DELAY) { this.pinch = false; this.pinchEnd = true; }
-    }
+    const d = this.reach = thumb.distanceTo(index); _q.copy(this.quat).invert(); this.indexLocal.copy(index).sub(this.wrist).applyQuaternion(_q); this.thumbLocal.copy(thumb).sub(this.wrist).applyQuaternion(_q);
+    if (!this.pinch && pinches(d)) { this.pinch = this.pinchStart = true; this.pinchGrip.start(d); }
+    else if (this.pinch && this.pinchGrip.push(d, dt, this.lips)) { this.pinch = false; this.pinchEnd = true; }
+    if (this.pinch && !this.pinchGrip.slow) { this.thumbMark.copy(this.thumbLocal); this.indexMark.copy(this.indexLocal); } // 벌리기 직전의 손가락 자리
     const s = this.gap = spreadOf(index, middle, _a.set(1, 0, 0).applyQuaternion(this.quat)), using = this.item && this.grip === 'scissor', closed = this.meter.push(s, dt);
-    if (closed && !using) { this.scissor = this.scissorStart = true; this.scissorOff = 0; }
-    else if (this.scissor) {
-      this.scissorOff = s > (using ? SCISSOR_OFF : SCISSOR_IDLE) ? this.scissorOff + dt : 0;
-      if (this.scissorOff > SCISSOR_DELAY) { this.scissor = false; this.scissorEnd = true; }
-    }
+    if (closed && !using) { this.scissor = this.scissorStart = true; this.scissorGrip.start(s); }
+    else if (this.scissor && this.scissorGrip.push(s, dt, this.lips)) { this.scissor = false; this.scissorEnd = true; }
     this.pos.copy(this.item && this.grip === 'scissor' ? this.scissorPos : this.pinchPos);
   }
 
+  // 벌리기 시작한 뒤 엄지와 검지가 각각 얼마나 움직였는지
+  get opening() { return { thumb: this.thumbLocal.distanceTo(this.thumbMark), index: this.indexLocal.distanceTo(this.indexMark), slow: this.pinchGrip.slow, gap: this.gap }; }
+
   // 끼운 것으로 친다. depth: 끼운 깊이
-  hook(depth = .5) { this.grip = 'scissor'; this.scissor = true; this.scissorOff = 0; this.depth = Math.min(1.6, Math.max(.3, depth)); }
+  hook(depth = .5) { this.grip = 'scissor'; this.scissor = true; this.scissorGrip.start(Math.min(this.gap, .034)); this.depth = Math.min(1.6, Math.max(.3, depth)); }
 
   readController(src) {
     const g = this.gripSpace, s = src.handedness === 'left' ? -1 : 1, gp = src.gamepad;
@@ -123,7 +118,7 @@ export class Hand {
 
   // 인식이 끊겼다 돌아오면 브라우저가 좌우 번호를 바꿔 줄 수 있다. 쥔 것을 원래 손으로 넘긴다
   takeOver(from) {
-    for (const k of ['item', 'grip', 'pinch', 'scissor', 'depth', 'wasHolding', 'anchor', 'side']) { const mine = this[k]; this[k] = from[k]; from[k] = mine; }
+    for (const k of ['item', 'grip', 'pinch', 'scissor', 'pinchGrip', 'scissorGrip', 'depth', 'wasHolding', 'anchor', 'side']) { const mine = this[k]; this[k] = from[k]; from[k] = mine; }
     for (const h of [this, from]) if (h.item) h.item.hand = h;
   }
 

@@ -71,6 +71,13 @@ export class Station extends THREE.Group {
     this.buildBoard();
   }
 
+  // 물건이 부딪히는 곳: 나무판과 테두리, 재떨이(둥근 벽을 열여섯 조각으로), 성냥갑, 안내판, 카드, 단추
+  solids() {
+    const wood = { friction: .45, bounce: .22 }, glass = { friction: .3, bounce: .3 }, { w, d } = TRAY, L = [{ h: [w / 2, .015, d / 2], c: [0, -.015, 0], ...wood }]; for (const s of [1, -1]) L.push({ h: [w / 2 + .008, .012, .006], c: [0, -.002, s * (d / 2 + .002)], ...wood }, { h: [.006, .012, d / 2], c: [s * (w / 2 + .002), -.002, 0], ...wood }, { h: [.005, .14, .005], c: [s * .24, .13, -.285], ...wood });
+    const P = ASH.pos, N = 16, R = .0565; L.push({ h: [.036, ASH.floor / 2, .036], c: [P.x, ASH.floor / 2, P.z], ...glass }, { h: [.036, ASH.floor / 2, .036], c: [P.x, ASH.floor / 2, P.z], turn: Math.PI / 4, ...glass }); for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; L.push({ h: [R * Math.tan(Math.PI / N) + .001, .014, .006], c: [P.x + Math.sin(a) * R, .014, P.z + Math.cos(a) * R], turn: a, ...glass }); }
+    const m = this.matchbox; L.push({ h: m.h.toArray(), c: m.c.toArray(), friction: .7, bounce: .1 }, { h: [.3, .155, .006], c: [0, .275, -.268], ...wood }, { h: [.08, .045, .012], c: [-.385, .045, .09], turn: .3, ...wood }); for (const b of this.buttons) if (b.id !== 'putdown') L.push({ h: [b.hx, .007, .019], c: [b.c.x, .008, b.c.z], ...wood }); return L;
+  }
+
   setAsh(v) { this.ashAmount = Math.min(1, v); const s = .25 + .95 * Math.sqrt(this.ashAmount); this.pile.visible = this.ashAmount > .002; this.pile.scale.set(s, .06 + .16 * this.ashAmount, s); }
 
   nextTrick() { this.trick = (this.trick + 1) % TRICKS.length; this.drawCard(); }

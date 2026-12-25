@@ -47,7 +47,9 @@ export function createSmoking(ctx, hold) {
     if (it.state !== 'held' && it.state !== 'lips') { if (full) fallAsh(it); it.flicked = false; return; }
     station.worldToLocal(it.world(it.tip, a)); const r = Math.hypot(a.x - ASH.pos.x, a.z - ASH.pos.z), over = r < .068 && a.y > -.01, flick = it.flicked; it.flicked = false;
     if (it.comb.ash > 1.5 && (full || flick || (over && a.y < .05) || it.tipSpeed > (over ? .7 : 2.6))) { fallAsh(it); if (over) { sfx.tap(); it.hand?.buzz(.25, 20); } }
-    if (it.lit && it.state === 'held' && r < .05 && a.y < .017 && a.y > -.03) {
+    // 담배가 테두리에 걸려 끝이 바닥에 안 닿아도 손이 그만큼 눌렀으면 비벼 끈 것이다
+    const pushed = it.state === 'held' && it.goalP && station.worldToLocal(b.copy(it.tip).applyQuaternion(it.goalQ).add(it.goalP)).y < .012;
+    if (it.lit && it.state === 'held' && r < .05 && (a.y < .017 || (pushed && a.y < .04)) && a.y > -.03) {
       it.press += dt; if (it.press > .4) { it.press = 0; it.stub(); station.setAsh(station.ashAmount + .03); sfx.hiss(); it.hand.buzz(.7, 120); for (let i = 0; i < 14; i++) smoke.wisp(it.world(it.tip, a), 1.5); if (hold.propMode) { const h = it.hand; h.item = null; it.hand = null; hold.trash(it); } }
     } else it.press = 0;
   }

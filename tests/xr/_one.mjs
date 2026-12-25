@@ -25,7 +25,7 @@ export async function one(mode, input) {
   check('불기 전까지 머금고 있다', before > .5, before);
   await run(async () => { __blow(.25); await G.until(() => __ciga.lungs.amount === 0, 6); }); await shot(`${mode}-${input}-3`);
   check('부는 숨에 맞춰 연기가 나온다', await run(() => { __blow(.008); return __ciga.lungs.amount === 0 && __ciga.smoke.p.filter((p) => p.drag === 1.9).length > 20; }));
-  check('재가 재떨이에 떨어진다', await run(async () => { it.comb.ash = 12; await G.move('right', G.local(__ciga.ASH.x, .04, __ciga.ASH.z), { read: () => it.world(it.tip, new __ciga.V3()), tol: .008 }); return G.until(() => it.comb.ash < 2, 3); }));
+  check('재가 재떨이에 떨어진다', await run(async () => { await G.tipDown('right'); it.comb.ash = 12; await G.move('right', G.local(__ciga.ASH.x, .04, __ciga.ASH.z), { read: () => it.world(it.tip, new __ciga.V3()), tol: .008 }); return G.until(() => it.comb.ash < 2, 3); }));
   check('바닥에 누르면 꺼진다', await run(async () => { await G.move('right', G.local(__ciga.ASH.x, .008, __ciga.ASH.z), { read: () => it.world(it.tip, new __ciga.V3()), tol: .004, max: 80 }); return G.until(() => it.spent, 3); })); await shot(`${mode}-${input}-4`);
   check('놓으면 재떨이에 버려진다', await run(async () => { await G.pinch('right', false); await G.frame(4); return it.state === 'trash'; }), await run(() => it.state));
   check('한쪽 눈 드로콜 200 이하', await run(() => __ciga.info.render.calls / 2 <= 200), await run(() => __ciga.info.render.calls / 2));

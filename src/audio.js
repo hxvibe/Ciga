@@ -58,6 +58,8 @@ function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
 export const sfx = {
   pick: () => burst(3200, .05, .12),
   drop: () => burst(700, .07, .22),
+  // 물건이 부딪히는 소리. 세게 부딪힐수록 크고 맑다. kind: 'metal' | 'box' | 'light'
+  hit: (kind, v) => { const k = Math.min(1, v / 2.5); if (kind === 'metal') { tone(2600 + 900 * k, 1700, .05 + .06 * k, .04 + .16 * k, 'triangle'); burst(1500, .05, .08 + .3 * k); } else if (kind === 'box') burst(520 + 300 * k, .07, .06 + .3 * k); else burst(1700 + 700 * k, .03, .02 + .1 * k); },
   lidOpen: () => { tone(3400, 2500, .09, .16, 'triangle'); burst(5200, .03, .3); },
   spark: () => { burst(4200, .07, .5, 'highpass', 1, .07); burst(700, .22, .3, 'lowpass', 1, .11); },
   lidClose: () => { tone(1900, 1300, .07, .22, 'triangle'); burst(2400, .03, .3); },

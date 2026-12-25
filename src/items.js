@@ -91,6 +91,9 @@ export class Item {
   world(local, out) { return out.copy(local).applyMatrix4(this.group.matrixWorld); }
 }
 
+// 물리에 넘기는 값: 실제 무게(kg), 바람 받는 넓이(m²), 마찰, 튕김 (physics.js)
+const HEAVY = { stick: .0008, slim: .0007, superslim: .0006, mini: .0007, heated: .0008, cigarillo: .0025, cigar: .011, roll: .0007 };
+
 export class Smokable extends Item {
   constructor(product) {
     super('smoke'); this.product = product;
@@ -120,7 +123,8 @@ export class Stick extends Smokable {
   get ready() { return this.lit && this.cut; }
   get smoke() { return this.product.smoke; }
   get smolder() { return this.lit; } // 끝에서 저절로 연기가 난다
-  get lying() { return this.r; }
+  get spec() { const l = Math.max(this.filterLen, this.end.position.z), m = HEAVY[this.product.form] * (.25 + .75 * l / this.len); this.specLen = l; return { parts: [{ rod: [this.r, l], z: 0 }], mass: m, area: l * this.r * 2, friction: .45, bounce: .18, round: this.r, tool: false }; }
+  get stale() { return Math.abs(this.specLen - Math.max(this.filterLen, this.end.position.z)) > .003; } // 타들어가 짧아졌다
   get burnZ() { return this.comb.left * MM; }
   snip() { this.cut = true; this.cap.visible = false; this.mouth.z = 0; }
   refresh() {
@@ -166,7 +170,8 @@ export class Pack extends Item {
     this.sticks.frustumCulled = false; g.add(this.sticks); this.setLeft(this.left);
     loadArt(product).then((art) => { if (this.gone || !art.isArt) return; this.art = art; if (art.front) this.frontM.map = art.front; if (art.back) { this.backM.map = art.back; this.backM.color.set(0xffffff); this.backM.needsUpdate = true; } if (art.side) { this.sideM.map = art.side; this.sideM.color.set(0xffffff); this.sideM.needsUpdate = true; } });
   }
-  get lying() { return this.size.d / 2; }
+  get spec() { const { w, h, d } = this.size; this.specLeft = this.left; return { parts: [{ box: [w / 2, h / 2, d / 2], c: [0, h / 2, 0] }], mass: .006 + (HEAVY[this.product.form] ?? .0008) * this.left, area: w * h, friction: .4, bounce: .12 }; }
+  get stale() { return this.specLeft !== this.left; }
   setLeft(n) { this.left = n; const m = new THREE.Matrix4(); this.spots.forEach((p, i) => this.sticks.setMatrixAt(i, i < n ? m.makeTranslation(p.x, p.y, p.z) : m.makeScale(0, 0, 0))); this.sticks.instanceMatrix.needsUpdate = true; }
   topWorld(out = V()) { return out.set(0, this.size.h, 0).applyMatrix4(this.group.matrixWorld); }
   // 갑 겉면까지의 거리와 윗줄(개비가 나오는 곳)까지의 거리
@@ -188,7 +193,7 @@ export class HeatDevice extends Smokable {
     this.led = std({ color: 0x0b1420, emissive: 0xffffff, emissiveIntensity: 0 }); add(g, new THREE.RoundedBoxGeometry(.0024, .001, .03, 2, .0004), this.led, 0, .0076, .075);
     g.visible = false;
   }
-  get lying() { return .008; }
+  get spec() { return { parts: [{ box: [.0085, .00775, .05], c: [0, 0, HOLE + .05] }], mass: .055, area: .0017, friction: .35, bounce: .15, tool: true }; }
   get ready() { return this.heater.state === 'ready'; }
   get lit() { return false; }
   get spent() { return this.heater.state === 'done'; }
@@ -215,6 +220,7 @@ export class Lighter extends Item {
     this.lid = new THREE.Group(); this.lid.position.set(-.018, .0072, 0); g.add(this.lid);
     this.lidBox = add(this.lid, new THREE.RoundedBoxGeometry(.036, .0205, .0125, 4, .0028), M.steel, .018, .0104, 0);
   }
+  get spec() { return { parts: [{ box: [.018, .0275, .00625], c: [0, -.0005, 0] }], mass: .057, area: .002, friction: .3, bounce: .22, tool: true, metal: true }; }
   get on() { return this.mech.state === 'lit'; }
   burn(dt) { this.open += ((this.mech.state === 'closed' ? 0 : 1) - this.open) * Math.min(1, dt * 22); this.lid.rotation.z = this.open * 2.1; }
 }
@@ -226,7 +232,7 @@ export class Match extends Item {
     this.charred = add(g, new THREE.BoxGeometry(.0022, .0022, 1), M.char); this.charred.visible = false;
     this.bulb = add(g, new THREE.SphereGeometry(.0021, 10, 8).scale(1, 1, 1.35), M.red, 0, 0, .0445);
   }
-  get lying() { return .0015; }
+  get spec() { return { parts: [{ box: [.00105, .00105, .0225], c: [0, 0, .0225] }], mass: .00018, area: 9.5e-5, friction: .5, bounce: .2, tool: false }; }
   burn(dt) {
     if (!this.on) return; this.fuel -= dt; const c = (1 - this.fuel / 14) * .03 + .002;
     this.charred.visible = true; this.charred.scale.z = c; this.charred.position.z = .0442 - c / 2; this.bulb.material = M.char; this.wick.z = .044 - c * .6;
@@ -242,5 +248,6 @@ export class Cutter extends Item {
     for (const s of [1, -1]) add(g, new THREE.TorusGeometry(.0095, .0026, 8, 24).rotateX(Math.PI / 2), M.black, s * .026, 0, 0);
     this.blades = [1, -1].map((s) => add(g, new THREE.RingGeometry(.006, .013, 20, 1, s > 0 ? -1.2 : Math.PI - 1.2, 2.4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdfe3ea, metalness: 1, roughness: .15, side: THREE.DoubleSide }), 0, .0004 * s, 0));
   }
+  get spec() { return { parts: [{ box: [.013, .0032, .0175], c: [0, 0, 0] }, { box: [.0345, .0026, .0085], c: [0, 0, 0] }], mass: .04, area: .0018, friction: .3, bounce: .25, tool: true, metal: true }; }
   burn(dt) { this.snap = Math.max(0, this.snap - dt * 4); this.blades.forEach((b, i) => { b.position.x = (i ? 1 : -1) * Math.sin(this.snap * Math.PI) * .006; }); }
 }
