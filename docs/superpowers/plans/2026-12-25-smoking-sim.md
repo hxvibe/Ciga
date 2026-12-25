@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 기존 초안을, 실제 날숨에 맞춰 연기가 나오고 기술 14가지를 할 수 있는 실제 제품 기반 Quest 3 흡연 체험으로 바꾼다.
+**Goal:** 기존 초안을, 실제 날숨에 맞춰 연기가 나오고 기술 14가지를 할 수 있고 편의점 담배 전 제품을 고를 수 있는 Quest 3 흡연 체험으로 바꾼다.
 
 **Architecture:** 판정 로직(날숨, 폐, 기술, 연소, 제품)은 Three.js와 DOM에 의존하지 않는 순수 모듈로 만들고 Node에서 시험한다. 초안의 `main.js`는 장면과 세션만 맡도록 줄이고, 집기와 흡연 진행을 따로 뗀다. 첫 두 태스크 뒤에 실제 Quest 3 확인 관문이 있다.
 
@@ -38,7 +38,8 @@
 | `src/mic.js` (신규) | 마이크 열기, 세기 읽기, 끊김 알림 |
 | `breath-test.html` (신규) | 실기기 날숨 시험 화면. 상표 내용 없음 |
 | `src/lungs.js` (신규) | 머금기, 내쉬기, 새기, 자동 전환. 순수 |
-| `src/products.js` (신규) | 제품 데이터와 검사. 순수 |
+| `src/products.js`, `src/products.data.json`, `tools/import-products.mjs` (신규) | 제품 목록, 검사, 가져오기. 순수 |
+| `src/shelf.js` (신규) | 편의점 진열장, 면 넘기기 |
 | `src/burn.js` (신규) | 연소와 재. 순수 |
 | `src/tricks.js` (신규) | 기술 판정. 순수 |
 | `src/interact.js` (신규, `main.js`에서 분리) | 집기, 놓기, 쥔 자세, 이동 |
@@ -115,20 +116,36 @@ test('지속 소음은 10초 안에 배경으로 받아들인다', () => { const
 - [ ] **Step 4:** PASS 확인
 - [ ] **Step 5:** 커밋 `Add lung state machine`
 
-### Task 4: 실제 제품 데이터와 표시
+### Task 4: 전 제품 목록과 표시
 
-**Files:** Create `src/products.js`, `tests/unit/products.test.mjs`, `tests/xr/products.mjs`. Modify `src/items.js`, `src/station.js`, `src/main.js`, `src/textures.js`, `.gitignore`(`assets/products/` 추가)
+**Files:** Create `tools/import-products.mjs`, `src/products.js`, `src/products.data.json`, `tests/unit/products.test.mjs`, `tests/unit/fixtures/products.csv`, `tests/xr/products.mjs`. Modify `src/items.js`, `src/main.js`, `src/textures.js`, `.gitignore`(`assets/products/` 추가)
 
 **Interfaces:**
-- Produces: `PRODUCTS: Product[]`, `validateProducts(list) -> string[]`(빈 배열이면 정상), `enabledProducts() -> Product[]`
-- Produces: `Product { id, name, maker, origin: 'kr' | 'import', form: 'stick' | 'heated' | 'cigarillo' | 'cigar' | 'roll' | 'pipe' | 'hookah', size: { len, dia, filter }, sizeSource: 'official' | 'measured' | 'provisional', capsule: boolean, minutes: number, smoke: { size, alpha, speed, vol }, art: { pack: string | null, stick: string | null }, enabled: boolean }`. 길이는 mm
-- Produces: `loadArt(product) -> Promise<{ pack: Texture, stick: Texture | null, isArt: boolean }>`
+- Consumes: 사용자가 준 식약처 465개 제품 파일(CSV로 바꿔 넣음). 파일이 오기 전에는 시험용 `products.csv` 12줄로 만든다.
+- Produces: `parseProducts(csv) -> { products: Product[], rejected: { line, reason }[] }`, `validateProducts(list) -> string[]`, `enabledProducts() -> Product[]`, `brands() -> { name, count }[]`
+- Produces: `Product { id, name, brand, maker, form: 'stick' | 'slim' | 'superslim' | 'mini' | 'heated' | 'cigarillo' | 'cigar' | 'roll' | 'pipe' | 'hookah', formSource: 'given' | 'guessed', size: { len, dia, filter }, sizeSource: 'measured' | 'provisional', tar, nicotine, capsule: boolean, minutes, smoke: { size, alpha, speed, vol }, enabled }`. 길이는 mm, 함량은 mg
+- Produces: `loadArt(product, 'shelf' | 'full') -> Promise<{ pack: Texture, stick: Texture | null, isArt: boolean }>`. `assets/products/<id>/pack.*`, `stick.*`를 찾는다.
 
-- [ ] **Step 1: 실패하는 시험.** `validateProducts(PRODUCTS)`가 빈 배열, id 중복 없음, 크기가 0 이하이거나 `filter >= len`이면 오류, 스펙의 국내 10종과 수입 4종 이름이 모두 있음, 롤링·파이프·물담배는 `enabled: false`, 단종 5종 이름이 없음. 화면 시험(XR 세션 없이 첫 화면 미리보기로): 도안이 404이면 `isArt === false`이고 이름 글자가 나오며 콘솔 오류로 멈추지 않음. 트레이의 갑 크기 비율이 데이터와 같음.
+- [ ] **Step 1: 실패하는 시험.** 모든 줄이 `products` 아니면 `rejected`에 들어감(조용히 사라지는 줄 없음). id가 겹치지 않고, 다시 가져와도 같은 제품은 같은 id. 크기가 0 이하이거나 `filter >= len`이면 오류. 단종 4종과 릴 솔리드 스틱은 `enabled: false`. 롤링·파이프·물담배는 `enabled: false`. 타르가 높을수록 `smoke.alpha`가 크고 .5~1.4 사이. 형태를 이름으로 짐작한 제품은 `formSource: 'guessed'`. 화면 시험(XR 세션 없이 첫 화면 미리보기로): 도안이 없거나 깨진 파일이면 `isArt === false`이고 제품명이 나오며 멈추지 않음.
 - [ ] **Step 2:** `npm run test:unit`, `npm run test:xr` → FAIL
-- [ ] **Step 3: 구현.** 초안의 `KINDS`와 가상 상표 텍스처(`packTexture`의 원형 로고 포함)를 지운다. 규격을 모르는 제품은 형태별 임시값을 쓰고 `sizeSource: 'provisional'`로 적는다: 일반 84×7.8/25, 초슬림 100×5.4/30, 짧은 시가엽 70×7.8/21, 가열식 스틱 45×7.2/33, 시가릴로 95×9/0, 시가 130×17/0. 트레이는 `enabledProducts()`로 진열을 만들고 한 번에 8개까지 보이며, 넘치면 옆 단추로 넘긴다.
-- [ ] **Step 4:** PASS 확인. 화면을 찍어 이름이 읽히는지 본다.
-- [ ] **Step 5:** 커밋 `Replace fictional products with product data`
+- [ ] **Step 3: 구현.** 초안의 `KINDS`와 가상 상표 텍스처(`packTexture`의 원형 로고 포함)를 지운다. 형태별 임시 규격: 일반 84×7.8/25, 슬림 84×7/27, 초슬림 100×5.4/30, 짧은 것 70×7.8/21, 가열식 스틱 45×7.2/33, 시가릴로 95×9/0, 시가 130×17/0. 가져오기 끝에 전체, 제외, 짐작한 제품 수를 출력한다.
+- [ ] **Step 4:** PASS 확인. 실제 파일이 왔다면 가져온 수와 제외한 수의 합이 원본 줄 수와 같은지 확인하고, 짐작한 형태의 목록을 사용자에게 보여 고친다.
+- [ ] **Step 5:** 커밋 `Import full product list`
+
+### Task 4B: 편의점 진열장
+
+**Files:** Create `src/shelf.js`, `tests/unit/shelf.test.mjs`, `tests/xr/shelf.mjs`. Modify `src/station.js`, `src/main.js`
+
+**Interfaces:**
+- Consumes: `enabledProducts()`, `brands()`, `loadArt`
+- Produces: `shelfPage(products, { brand: string | null, page }) -> { items: Product[], page, pages }`(한 면 50개, 범위를 벗어난 page는 가장 가까운 면), `class Shelf extends Group`, `shelf.target(point) -> { product } | { button } | null`, `shelf.folded: boolean`
+- Produces: `class Pack extends Item { product, left: number }`, `station.placePack(pack) -> boolean`(4개가 차 있으면 false)
+
+- [ ] **Step 1: 실패하는 시험.** 모든 면을 넘기면 `enabledProducts()`가 빠짐없이 한 번씩 나옴. 브랜드를 고르면 그 브랜드만 나옴. 없는 면 번호를 줘도 빈 화면이 아님. XR: 갑을 집어 트레이에 놓고 한 개비를 뺄 수 있음. 다섯 번째 갑은 진열장으로 돌아가고 안내가 나옴. 진열장 쪽에서 놓으면 돌아감. 20번 넘긴 뒤 텍스처 수가 처음 두 면을 본 뒤보다 늘지 않음. 진열장이 보일 때도 드로콜 200 이하.
+- [ ] **Step 2:** FAIL 확인
+- [ ] **Step 3: 구현.** 한 면의 갑 50개는 인스턴스 메시 하나와 2048px 텍스처 한 장으로 그린다. 큰 도안은 집은 갑에만 불러오고 최대 8개까지 둔다.
+- [ ] **Step 4:** PASS 확인. 화면을 찍어 제품명이 읽히는지 본다.
+- [ ] **Step 5:** 커밋 `Add convenience store shelf`
 
 ### Task 5: 연소와 초안 정리
 
@@ -140,7 +157,7 @@ test('지속 소음은 10초 안에 배경으로 받아들인다', () => { const
 - Produces: `createInteraction(ctx) -> { update(dt), grab(item, hand, grip), release(hand) }`, `createSmoking(ctx) -> { update(dt), lungs }`
 - Produces (시험용): `harness.start({ mode: 'mr' | 'vr', input: 'hand' | 'controller', breath: (t) => level }) -> { hand(side).moveTo(point), pinch(on), scissor(on), head(pose), state(), shot(name), close() }`
 
-- [ ] **Step 1: 실패하는 시험.** 연소: 30초마다 2초씩 빨면 일반 궐련이 270~330초에 끝남. 빨지 않으면 더 느림. 필터 앞 4mm에서 꺼짐. 재는 20mm에서 `ashFull`. `step(60, 0)`은 0.05초로 제한됨. XR: 갑에서 빼기 → 점화 → 빨기 → 불기 → 재 털기 → 비벼 끄기가 MR·VR × 맨손·컨트롤러 네 조합에서 끝까지 됨. 세션이 `hidden`인 동안 연소와 연기가 멈춤. 체험 중 `Mic.onlost`가 불리면 안내판에 알리고 자동 날숨으로 한 개비를 끝까지 피울 수 있음. 안내판 문구에 "모금", "맛본", "발견", "애연가"가 없음.
+- [ ] **Step 1: 실패하는 시험.** 연소: 30초마다 2초씩 빨면 일반 궐련이 270~330초에 끝남. 빨지 않으면 더 느림. 필터 앞 4mm에서 꺼짐. 재는 20mm에서 `ashFull`. `step(60, 0)`은 0.05초로 제한됨. XR: 진열장에서 갑 집기 → 갑에서 빼기 → 점화 → 빨기 → 불기 → 재 털기 → 비벼 끄기가 MR·VR × 맨손·컨트롤러 네 조합에서 끝까지 됨. 세션이 `hidden`인 동안 연소와 연기가 멈춤. 체험 중 `Mic.onlost`가 불리면 안내판에 알리고 자동 날숨으로 한 개비를 끝까지 피울 수 있음. 안내판 문구에 "모금", "맛본", "발견", "애연가"가 없음.
 - [ ] **Step 2:** FAIL 확인
 - [ ] **Step 3: 구현.** `main.js`에서 집기와 흡연을 옮기고 `stats`, `localStorage`, 종류 칩, `sfx.award`를 지운다. 날숨은 `Lungs`의 출력으로만 만든다. 날숨 판정 중 `city`와 `flame` 소리를 30%로 낮춘다. 첫 화면에 감도 맞추기와 "소리는 기기 안에서 세기만 계산하며 저장하거나 보내지 않아요"를 넣고, 글자가 배경과 겹치지 않게 하고, 안내판 앞 기둥을 뒤로 보낸다. 오래 빨면 기침하는 초안의 처리와 문구를 없앤다. 폐가 가득 차면 더 들어가지 않을 뿐이다.
 - [ ] **Step 4:** `npm run test:unit`, `npm run test:xr` → PASS. 네 조합과 첫 화면의 화면을 찍어 본다.
@@ -214,7 +231,7 @@ assert.equal(isGhostPull({ ballAge: 1.6, dist: .2, headForwardSpeed: .35 }), fal
 **Files:** Modify `src/items.js`, `src/smoking.js`, `src/interact.js`, `src/audio.js`. Create `tests/unit/heated.test.mjs`, `tests/xr/heated.mjs`
 
 **Interfaces:**
-- Consumes: `Product`(form `heated`), `Lungs`
+- Consumes: `Product`(form `heated`. 기기는 `brand`로 정한다), `Lungs`
 - Produces: `class Heater()`, 속성 `state: 'empty' | 'loaded' | 'heating' | 'ready' | 'done'`, `left: 0..1`, 메서드 `insert()`, `eject()`, `step(dt, draw)`
 
 - [ ] **Step 1: 실패하는 시험.** 꽂으면 `loaded`, 0.5초 뒤 `heating`, 20초 뒤 `ready`. `ready` 전에는 빨아도 연기 없음. 6분 또는 14모금 중 먼저 오는 쪽에서 `done`. 가열 중 스틱을 빼면 `empty`. XR: 스틱을 기기 구멍 2cm 안에 대면 꽂히고, 재와 불이 생기지 않음.
@@ -243,6 +260,6 @@ assert.equal(isGhostPull({ ballAge: 1.6, dist: .2, headForwardSpeed: .35 }), fal
 
 - [ ] **Step 1: 시험 작성.** 연기가 가장 많은 장면에서 드로콜 200 이하(한쪽 눈), 입자 640 이하. 10개비를 연속으로 피운 뒤 `renderer.info.memory`의 geometry와 texture 수가 첫 개비 뒤와 같음. MR에서 손을 놓았을 때 인식된 탁자 높이로 트레이가 맞춰짐.
 - [ ] **Step 2:** 실행하고, 넘으면 고친 뒤 다시 실행해 PASS 확인
-- [ ] **Step 3:** `README.md`에 여는 법, 조작, 제품 추가 방법(데이터 한 줄과 도안 파일), 시험 실행법, 마이크 처리 방식을 적는다.
+- [ ] **Step 3:** `README.md`에 여는 법, 조작, 제품 추가 방법(목록 가져오기와 도안 파일), 시험 실행법, 마이크 처리 방식을 적는다.
 - [ ] **Step 4:** `npm run test:unit`과 `npm run test:xr` 전체 PASS 확인, 커밋 `Add budget checks and README`
 - [ ] **Step 5:** 사용자에게 Quest 3 확인을 요청한다: 프레임, 입가 손 인식, 라이터, 도넛, "한 대 폈다"는 느낌. 확인 전에는 실기기에서 된다고 말하지 않는다.
