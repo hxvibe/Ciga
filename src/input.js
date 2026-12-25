@@ -17,7 +17,7 @@ export class Hand {
     this.scissor = false; this.scissorStart = false; this.scissorEnd = false; this.scissorOff = 0; this.wasSpread = false;
     this.item = null; this.grip = 'pinch'; this.stickY = 0;
     this.wrist = V(); this.prevQ = new THREE.Quaternion(); this.angVel = V(); this.wristSpeed = 0; this.palm = V(); this.fist = false;
-    this.thumb = V(); this.thumbLocal = V(); this.prevThumb = V(); this.thumbSpeed = 0; this.rollT = 0;
+    this.thumb = V(); this.thumbLocal = V(); this.prevThumb = V(); this.thumbSpeed = 0; this.rollStep = 0; // rollStep: 이번 장면에서 손목이 비틀린 각도
 
     this.ctrl = renderer.xr.getController(i);
     this.gripSpace = renderer.xr.getControllerGrip(i);
@@ -54,7 +54,7 @@ export class Hand {
     const inv = 1 / Math.max(dt, .004); this.thumbSpeed += (this.thumbLocal.distanceTo(this.prevThumb) * inv - this.thumbSpeed) * .6; this.prevThumb.copy(this.thumbLocal);
     _q.copy(this.prevQ).invert().premultiply(this.quat); if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
     const w = Math.min(1, _q.w), ang = 2 * Math.acos(w), n = Math.sqrt(1 - w * w); _b.set(_q.x, _q.y, _q.z).multiplyScalar(n > 1e-5 ? ang / n * inv : 0);
-    this.angVel.lerp(_b, .5); this.wristSpeed = this.angVel.length(); this.prevQ.copy(this.quat);
+    this.rollStep = _b.dot(this.fwd) * Math.max(dt, .004); this.angVel.lerp(_b, .5); this.wristSpeed = this.angVel.length(); this.prevQ.copy(this.quat);
   }
 
   readHand(j, dt) {

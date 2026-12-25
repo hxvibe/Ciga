@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.js';
 import { basis } from './pose.js';
 import { TRAY, ASH } from './station.js';
 import { Stick, Pack, HeatDevice, Lighter, Match, Cutter, Flame, HOLE } from './items.js';
-import { PullOut, isFilterFlick } from './feel.js';
+import { PullOut, isFilterFlick, RollMeter } from './feel.js';
 import { isTwirl, isToss } from './tricks.js';
 import { sfx, toggleMute } from './audio.js';
 
@@ -208,8 +208,8 @@ export function createInteraction(ctx) {
       const now = it.mech.state; if (now !== before) { if (before === 'closed') sfx.lidOpen(); if (now === 'lit') sfx.spark(); h.buzz(.6, 30); } return;
     }
     if (!(it instanceof Stick)) return;
-    const roll = Math.abs(h.angVel.dot(h.fwd)); h.rollT = roll >= 9 ? h.rollT + dt : 0;
-    if (it.spin > 0) it.spin = Math.max(0, it.spin - dt / TWIRL); else if (it.mouthD > .15 && isTwirl({ grip: h.grip, rollSpeed: roll, heldFor: h.rollT })) { it.spin = 1; sfx.flick(); }
+    const twist = (h.rollMeter ??= new RollMeter()).push(h.rollStep, dt);
+    if (it.spin > 0) it.spin = Math.max(0, it.spin - dt / TWIRL); else if (it.mouthD > .15 && isTwirl({ grip: h.grip, ...twist })) { it.spin = 1; h.rollMeter = null; sfx.flick(); }
     it.flickT = Math.max(0, (it.flickT || 0) - dt);
     if (h.isHand && !it.flickT && it.mouthD > .1) { it.world(it.mouth, line.start); it.world(a.set(0, 0, Math.min(.012, it.grip.z)), line.end); line.closestPointToPoint(h.thumb, true, cp); if (isFilterFlick({ grip: h.grip, dist: cp.distanceTo(h.thumb), speed: h.thumbSpeed })) { it.flickT = .3; it.flicked = true; sfx.flick(); } }
     it.noInsert = Math.max(0, (it.noInsert || 0) - dt); const d = tools.device;
