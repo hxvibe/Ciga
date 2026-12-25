@@ -9,7 +9,7 @@ import { buildWorld } from './world.js';
 import { createInteraction } from './interact.js';
 import { createSmoking } from './smoking.js';
 import { Physics, loadPhysics } from './physics.js';
-import { Room, trayOn } from './room.js';
+import { Room, trayOn, inside } from './room.js';
 import { openMic } from './mic.js';
 import { Calibrator } from './calibration.js';
 import { BreathDetector, STEP } from './breath.js';
@@ -26,12 +26,21 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, .01
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new THREE.RoomEnvironment(), .04).texture;
 const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a6a, 1), key = new THREE.DirectionalLight(0xfff1dd, 1.2), flameLight = new THREE.PointLight(0xff9440, 0, 1.6, 1); key.position.set(.6, 2, 1); scene.add(hemi, key, flameLight);
 const world = buildWorld(), station = new Station(), products = enabledProducts(), shelf = new Shelf(products), smoke = new Smoke(), flame = new Flame(1);
-shelf.position.set(0, .12, .0); shelf.rotation.x = -.1; station.add(shelf); smoke.tray = { object: station, w: TRAY.w, d: TRAY.d }; scene.add(world, station, smoke.mesh, flame);
+shelf.position.set(0, .12, .0); shelf.rotation.x = -.1; station.add(shelf); smoke.tray = { object: station, w: TRAY.w, d: TRAY.d };
+// 깔리는 연기의 바닥: 트레이와, 공간 설정에서 읽은 진짜 책상
+function layDesk() {
+  const y = station.position.y - .014, desk = mode === 'mr' && room.heightAt({ x: station.position.x, y, z: station.position.z }, .03), p = V(), on = (x, z) => Math.abs(x) < TRAY.w / 2 && Math.abs(z) < TRAY.d / 2, real = (x, z) => { station.localToWorld(p.set(x, 0, z)); return inside(desk.poly, p.x, p.z); };
+  smoke.laid = smoke.tray; if (desk) smoke.pool.shape((x, z) => on(x, z) || real(x, z), (x, z) => (on(x, z) ? 0 : .013)); else smoke.pool.shape(on); laidAt = station.position.clone(); laidTurn = station.rotation.y; laidKey = room.key; blockT = 0;
+}
+function tendDesk() { // 트레이나 방이 바뀌면 다시 재고, 놓인 물건을 돌아 흐르게 한다
+  if (!hold.dragging && (!laidAt || laidAt.distanceTo(station.position) > .002 || Math.abs(laidTurn - station.rotation.y) > .005 || laidKey !== room.key)) layDesk();
+  blockT -= dt; if (blockT > 0) return; blockT = .3; const L = [{ x: ASH.pos.x, z: ASH.pos.z, r: .058 }]; for (const it of ctx.items) if (['rest', 'fall'].includes(it.state) && it.rigid) { const p = station.worldToLocal(it.group.getWorldPosition(V())); if (p.y > -.03 && p.y < .06) L.push({ x: p.x, z: p.z, r: it instanceof Pack ? .032 : .02 }); } smoke.pool.block(L);
+} scene.add(world, station, smoke.mesh, flame);
 
 /* ---------- 손 ---------- */
 const url = (p) => new URL(p, document.baseURI).href, skin = new THREE.MeshStandardMaterial({ color: 0xc58a68, roughness: .62 });
 const occluder = new THREE.MeshBasicMaterial({ colorWrite: false }); // MR: 실제 손이 가상 물체를 가리도록 깊이만 기록
-let mode = null, placed = false, onDesk = false, frames = 0, time = 0, dt = .014, notice = '', noticeT = 0;
+let laidAt = null, laidTurn = 0, laidKey = '', blockT = 0, mode = null, placed = false, onDesk = false, frames = 0, time = 0, dt = .014, notice = '', noticeT = 0;
 const handMeshes = new Set(), styleHand = (m) => { m.material = mode === 'mr' ? occluder : skin; m.renderOrder = mode === 'mr' ? -5 : 0; };
 const handFactory = new THREE.XRHandModelFactory(null, (o) => o.traverse((m) => { if (m.isSkinnedMesh) { handMeshes.add(m); styleHand(m); } })).setPath(url('assets/generic-hand/'));
 const ctrlFactory = new THREE.XRControllerModelFactory(new THREE.GLTFLoader()).setPath(url('assets'));
@@ -85,7 +94,7 @@ function frame(now, xr) {
     }
     readRoom(xr);
   } else preview();
-  station.setHeight(station.position.y); station.updateMatrixWorld(); hold.update(dt, placed); smoking.update(dt); board(dt); renderer.render(scene, camera);
+  station.setHeight(station.position.y); station.updateMatrixWorld(); hold.update(dt, placed); tendDesk(); smoke.pace(dt); smoking.update(dt); board(dt); renderer.render(scene, camera);
 }
 
 /* ---------- 첫 화면 ---------- */
@@ -94,7 +103,7 @@ function preview() { const s = Math.sin(time * .16) * .1, wide = Math.max(1, 1.0
 function landing() { mode = null; room.reset(); placed = false; look(); shelf.folded = false; station.position.set(0, .82, 0); station.rotation.y = 0; world.position.set(0, 0, .5); world.rotation.y = 0; station.updateMatrixWorld(true); }
 function look() {
   const mr = mode === 'mr'; world.visible = !mr; station.table.visible = !mr; scene.environmentIntensity = mr ? .75 : .32; hemi.intensity = mr ? 1.3 : .35; key.intensity = mr ? 1.5 : .7;
-  smoke.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); smoke.sheets.material.uniforms.tint.value.set(mr ? 0xeef0f5 : 0xc3c9d6); handMeshes.forEach(styleHand); setLoop('city', mode === 'vr' ? .5 : 0);
+  smoke.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); smoke.pool.material.uniforms.tint.value.set(mr ? 0xe6e8ec : 0xb4b9c6); smoke.sheets.material.uniforms.tint.value.set(mr ? 0xeef0f5 : 0xc3c9d6); handMeshes.forEach(styleHand); setLoop('city', mode === 'vr' ? .5 : 0);
 }
 
 const phase = (p, text) => { document.body.dataset.phase = p; $('breath').textContent = text; };

@@ -1,8 +1,9 @@
-// 연기 전체. 입자(옅은 안개, 고리, 덩어리, 소용돌이)와 얇은 막(sheet.js)이 같은 공기 흐름(air.js)을 타고, 손가락(handfit.js)에 부딪힌다.
+// 연기 전체. 속이 찬 덩어리(내쉰 연기, 폭포, 소용돌이), 가는 가닥(sheet.js), 책상에 깔린 층(pool.js)이 같은 공기 흐름(air.js)을 타고, 손가락(handfit.js)에 부딪힌다.
 import * as THREE from '../vendor/three.js';
 import { tex } from './textures.js';
 import { Air, ripple } from './air.js';
 import { Sheets } from './sheet.js';
+import { Pool } from './pool.js';
 import { boxed, clearAll } from './handfit.js';
 
 export const MAX = 640;
@@ -19,6 +20,9 @@ function shape(a, heart, out) {
 const _s = [0, 0], _w = [0, 0, 0], _n = [0, 0, 0];
 const _m = new THREE.Matrix4();
 const SOFT = 40; // 화면에 넘기는 손가락 마디 수(두 손 38개)
+const DROP = 2.4e-5, SPLASH = 7e-6; // 책상에 닿은 덩이 하나가 남기는 연기(m³): 흘린 것, 세게 분 것
+const STRETCH = .03; // 빠른 연기는 이만큼(초) 움직일 거리만큼 늘어나 보인다
+const SWIRL = 2.2e-4; // 손 둘레에 연기가 이만큼(m³) 깔려 있어야 소용돌이가 선다
 const SHARE = .09; // 입자 하나가 제 칸의 공기를 끌고 가는 몫
 
 export class Smoke {
@@ -29,55 +33,61 @@ export class Smoke {
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.b = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.c = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('aPosSize', this.a); g.setAttribute('aLook', this.b); g.setAttribute('aMore', this.c); g.instanceCount = 0;
+    g.setAttribute('aPosSize', this.a); g.setAttribute('aLook', this.b); g.setAttribute('aMore', this.c); this.d = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage); g.setAttribute('aFlow', this.d); g.instanceCount = 0;
     this.capA = Array.from({ length: SOFT }, () => new THREE.Vector4()); this.capB = Array.from({ length: SOFT }, () => new THREE.Vector4());
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { map: { value: tex.puff() }, tint: { value: new THREE.Color(.8, .82, .86) }, capA: { value: this.capA }, capB: { value: this.capB } },
+      uniforms: { fog: { value: tex.noise3() }, time: { value: 0 }, tint: { value: new THREE.Color(.8, .82, .86) }, capA: { value: this.capA }, capB: { value: this.capB }, tray: { value: new THREE.Matrix4() }, halfSize: { value: new THREE.Vector2() } },
       vertexShader: `
-        attribute vec4 aPosSize; attribute vec4 aLook; attribute vec3 aMore; // aLook: 투명도, 회전, 눈앞 허용, 받는 빛 / aMore: 나이, 결 위치, 가까운 손가락 마디
+        attribute vec4 aPosSize; attribute vec4 aLook; attribute vec3 aFlow; attribute vec3 aMore; // aLook: 투명도, 빈칸, 눈앞 허용, 받는 빛 / aMore: 나이, 결 위치, 가까운 손가락 마디 / aFlow: 움직이는 쪽으로 늘어나는 길이(m)
         uniform vec4 capA[${SOFT}]; uniform vec4 capB[${SOFT}];
-        varying vec2 vUv; varying vec2 vRot; varying vec4 vLook; varying vec3 vP; varying vec4 vCa; varying vec4 vCb;
+        varying vec2 vUv; varying vec4 vLook; varying vec3 vP; varying vec3 vW; varying vec4 vCa; varying vec4 vCb;
         void main(){
-          vUv = position.xy*.5+.5;
+          vUv = position.xy;
           vec4 mv = modelViewMatrix*vec4(aPosSize.xyz,1.);
-          float c=cos(aLook.y), s=sin(aLook.y);
           // 눈앞에 붙은 연기는 흐리게 (입체시 불편함과 과도한 겹침 방지)
           float a = aLook.x*smoothstep(mix(.07,.03,aLook.z),mix(.38,.1,aLook.z),-mv.z);
-          mv.xy += mat2(c,s,-s,c)*position.xy*aPosSize.w*step(.002,a);
-          vRot = vec2(c,s); vLook = vec4(a,aLook.w,aMore.xy); vP = mv.xyz; vCa = vec4(0.); vCb = vec4(0.);
+          vec2 e=(viewMatrix*vec4(aFlow,0.)).xy; float l=length(e); e=l>1e-5?e/l:vec2(1.,0.); mv.xy += (e*position.x*(aPosSize.w+l)+vec2(-e.y,e.x)*position.y*aPosSize.w)*step(.002,a);
+          vLook = vec4(a,aLook.w,aMore.xy); vP = mv.xyz; vW = (inverse(viewMatrix)*mv).xyz; vCa = vec4(0.); vCb = vec4(0.);
           if(aMore.z>=0.){ int i=int(aMore.z+.5); vCa=vec4((modelViewMatrix*vec4(capA[i].xyz,1.)).xyz,capA[i].w); vCb=vec4((modelViewMatrix*vec4(capB[i].xyz,1.)).xyz,capB[i].w); }
           gl_Position = projectionMatrix*mv;
         }`,
       fragmentShader: `
-        uniform sampler2D map; uniform vec3 tint;
-        varying vec2 vUv; varying vec2 vRot; varying vec4 vLook; varying vec3 vP; varying vec4 vCa; varying vec4 vCb;
+        uniform highp sampler3D fog; uniform vec3 tint; uniform float time; uniform mat4 tray; uniform vec2 halfSize;
+        varying vec2 vUv; varying vec4 vLook; varying vec3 vP; varying vec3 vW; varying vec4 vCa; varying vec4 vCb;
         void main(){
-          vec4 t = texture2D(map,vUv); float wisp = texture2D(map,vUv*.55+vec2(vLook.w,vLook.w*1.7+vLook.z*.12)).b;
-          float d = t.a*mix(1.,smoothstep(.3,.72,wisp)*1.35,.35+.6*vLook.z);           // 나이 들수록 결이 찢어진다
-          vec2 n = t.rg*2.-1.; n = mat2(vRot.x,vRot.y,-vRot.y,vRot.x)*n;                  // 화면 기준 겉면 방향
-          float lit = vLook.y*(.74+.26*clamp(n.y*.9+n.x*.25+.35,0.,1.));
-          float a = d*vLook.x;
+          float q2 = dot(vUv,vUv); if(q2>1.) discard;
+          float ball = (1.-q2)*(1.-q2), age = vLook.z;                                    // 가운데가 두껍고 가장자리로 갈수록 없어지는 덩어리
+          vec3 at = vW*4.6-vec3(0.,time*.035,time*.02); // 결은 방에 붙어 있어 이웃한 덩어리끼리 이어진다
+          vec2 n = texture(fog,at).rg; float up = texture(fog,at+vec3(.03,.075,.02)).r;    // up: 빛이 오는 쪽의 짙기. 그쪽이 짙으면 그늘진다
+          float m = clamp((n.r-.27)*2.1,0.,1.)*.75+smoothstep(.3,.85,n.g)*.35, e = mix(.3,.78,age);
+          float d = ball*smoothstep(e-.22,e+.4,m+ball*.3*(1.-age))*2.4;
+          float lit = vLook.y*clamp(.82+(n.r-up)*3.6,.32,1.22);
+          float a = 1.-exp(-d*vLook.x);
           if(vCa.w>0.){                                                                 // 손 겉면에 닿는 곳에서 칼로 자른 듯 끊기지 않게
             vec2 q=vCb.xy-vCa.xy; float h=clamp(dot(vP.xy-vCa.xy,q)/max(dot(q,q),1e-7),0.,1.), r=mix(vCa.w,vCb.w,h); vec2 e=vP.xy-vCa.xy-q*h; float l2=dot(e,e);
             if(l2<r*r) a*=smoothstep(0.,.014,vP.z-(mix(vCa.z,vCb.z,h)+sqrt(r*r-l2)));
           }
+          vec3 desk=(tray*vec4(vW,1.)).xyz; vec2 over=smoothstep(vec2(0.),vec2(.02),halfSize-abs(desk.xz)); a*=1.-over.x*over.y*(1.-smoothstep(0.,.03,desk.y)); // 책상과 만나는 곳이 선으로 잘리지 않게
           if(a<.003) discard;
           gl_FragColor = vec4(tint*lit,a);
           #include <colorspace_fragment>
         }`,
     });
     this.mesh = new THREE.Mesh(g, this.material); this.mesh.frustumCulled = false; this.mesh.renderOrder = 10;
-    this.air = new Air(); this.air.centerAt(0, 1.2, -.35); this.airT = 0; this.tick = 0; this.sheets = new Sheets(); this.mesh.add(this.sheets.mesh); this.caps = [];
-    this.p = []; this.rings = []; this.balls = []; this.vortices = []; this.tray = null; this.time = 0;
+    this.air = new Air(); this.air.centerAt(0, 1.2, -.35); this.airT = 0; this.tick = 0; this.sheets = new Sheets(); this.pool = new Pool(); this.pool.mesh.matrixAutoUpdate = false; this.mesh.add(this.sheets.mesh, this.pool.mesh); this.caps = [];
+    this.p = []; this.rings = []; this.balls = []; this.vortices = []; this.tray = null; this.time = 0; this.ease = 1;
   }
+
+  // 화면이 밀리면 덩이 수를 줄이고 하나하나를 진하게 한다. ease: 1(그대로)~.55
+  pace(dt) { const want = dt > 1 / 55 ? .55 : 1; this.ease += (want - this.ease) * Math.min(1, dt * (want < this.ease ? .8 : .15)); }
 
   // 공기 상자를 머리 앞에 둔다
   follow(head) { const l = Math.hypot(head.fwd.x, head.fwd.z) || 1; this.air.centerAt(head.pos.x + head.fwd.x / l * .36, head.pos.y - .12, head.pos.z + head.fwd.z / l * .36); }
 
   spawn(pos, vel, o) {
     if (this.p.length >= MAX) this.p.shift();
-    const p = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vy: vel.y, vz: vel.z, t: 0, rot: rnd(0, TAU), spin: rnd(-.5, .5), near: 0, shade: 1, seed: Math.random(), cap: -1, ...o };
+    const p = { x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vy: vel.y, vz: vel.z, t: 0, near: 0, shade: 1, seed: Math.random(), cap: -1, ...o };
     this.p.push(p); return p;
   }
 
@@ -86,15 +96,15 @@ export class Smoke {
 
   // 내뿜는 연기 한 덩이. force: 0~1, spread: 퍼지는 정도
   exhale(pos, dir, k, force, spread = 1) {
-    const sp = rnd(.8, 1.2) * k.speed * (.35 + 1.05 * force), w = .1 * sp * spread;
-    _v.copy(dir).multiplyScalar(sp); _v.x += rnd(-w, w); _v.y += rnd(-w, w); _v.z += rnd(-w, w);
-    this.spawn(pos, _v, { life: rnd(3.2, 5.2), s0: .015 * spread, s1: rnd(.05, .13) * k.size * (.6 + .4 * spread), alpha: .22 * k.alpha, rise: .045, drag: 1.9, turb: .2 });
+    const sp = rnd(.78, 1.22) * k.speed * (.35 + 1.05 * force), w = .1 * sp * spread;
+    _v.copy(dir).multiplyScalar(sp); _v.x += rnd(-w, w); _v.y += rnd(-w, w); _v.z += rnd(-w, w); _u.copy(pos).addScaledVector(_v, rnd(0, .014)); // 덩이가 줄지어 나오지 않고 이어지게
+    this.spawn(_u, _v, { life: rnd(3.4, 5.6), s0: .014 * spread, s1: rnd(.04, .105) * k.size * (.6 + .4 * spread), alpha: .27 * k.alpha / this.ease ** .7, rise: .045, drag: 1.9, turb: .24 });
   }
 
-  // 무거운 연기: 아래로 흘러 트레이에 깔린다
+  // 무거운 연기: 힘없이 흘러나와 한 줄기로 떨어지고, 책상에 닿으면 깔린다
   pour(pos, dir, k, to = null) { // to: 떨어질 곳
-    _v.copy(dir).multiplyScalar(rnd(.28, .42)); if (to) { _v.x = (to.x - pos.x) * 1.5; _v.z = (to.z - pos.z) * 1.5; _v.y = Math.min(_v.y, -.15); } _v.x += rnd(-.04, .04); _v.z += rnd(-.04, .04);
-    this.spawn(pos, _v, { life: rnd(5, 7), s0: .012, s1: rnd(.06, .1) * k.size, alpha: .11 * k.alpha, rise: -.5, drag: 1.1, turb: .03, heavy: true });
+    _v.copy(dir).multiplyScalar(rnd(.26, .34)); if (to) { _v.x = (to.x - pos.x) * 1.35; _v.z = (to.z - pos.z) * 1.35; _v.y = Math.min(_v.y, -.12); } _v.x += rnd(-.022, .022); _v.z += rnd(-.022, .022);
+    this.spawn(pos, _v, { life: rnd(4.5, 6), s0: .013, s1: rnd(.045, .07) * k.size, alpha: .32 * k.alpha / this.ease, rise: -.75, drag: 1.1, turb: .035, heavy: true });
   }
 
   // 입에서 코로 흘러 올라가는 연기 (머리에 붙어 움직인다)
@@ -115,34 +125,34 @@ export class Smoke {
   addBall(pos, dir, k) {
     const ball = { pos: pos.clone(), vel: dir.clone().multiplyScalar(.3), age: 0, life: 4, to: null, dense: k.alpha };
     this.balls.push(ball);
-    for (let i = 0; i < 28; i++) this.spawn(pos, _v.set(0, 0, 0), { ball, ox: rnd(-1, 1), oy: rnd(-1, 1), oz: rnd(-1, 1), life: 4, s0: .014, s1: .045 * Math.sqrt(k.size), alpha: .16 * k.alpha });
+    for (let i = 0; i < 40; i++) { _u.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); if (_u.length() > 1) _u.normalize(); this.spawn(pos, _v.set(0, 0, 0), { ball, ox: _u.x, oy: _u.y, oz: _u.z, life: 4, s0: .02, s1: .042 * Math.sqrt(k.size), alpha: .24 * k.alpha }); }
     return ball;
   }
   swallow(ball, mouth) { if (!ball.to) { ball.to = mouth; ball.pull = 0; ball.from = ball.pos.clone(); } }
 
   update(dt, movers) {
-    this.time += dt; const caps = this.caps = this.solids(movers), real = movers.some((m) => m.caps);
+    this.time += dt; this.material.uniforms.time.value = this.time; const caps = this.caps = this.solids(movers), real = movers.some((m) => m.caps);
     this.moveRings(dt, movers); this.moveBalls(dt);
-    if (this.tray) { this.tray.object.updateMatrixWorld(); this.findVortex(movers); const m = this.tray.object.matrixWorld; this.sheets.floor = { m: m.elements, inv: _m.copy(m).invert().elements, w: this.tray.w, d: this.tray.d }; }
+    if (this.tray) { this.tray.object.updateMatrixWorld(); this.findVortex(movers); const m = this.tray.object.matrixWorld; this.onDesk(dt, m); }
     this.vortices = this.vortices.filter((v) => (v.age += dt) < 3.6);
-    const T = this.time, A = this.a.array, B = this.b.array, C = this.c.array, air = this.air, busy = this.p.length > 0 || this.sheets.strands.length > 0; let n = 0, relight = false;
+    const T = this.time, A = this.a.array, B = this.b.array, C = this.c.array, F = this.d.array, air = this.air, busy = this.p.length > 0 || this.sheets.strands.length > 0; let n = 0, relight = false;
     this.tick++; this.airT += dt; if (busy) { if (this.tick & 1) air.press(caps); else { air.flow(Math.min(.05, this.airT)); this.airT = 0; relight = true; air.clearDensity(); } } // 무거운 계산은 두 장면에 나눠 한다
     for (const r of this.rings) r.hits = r.parts = 0;
     for (const p of this.p) {
       p.t += dt; const f = p.t / p.life;
       if (f >= 1 || p.dead) continue;
       if (p.ring) this.onRing(p, dt); else if (p.ball) this.inBall(p); else if (p.head) this.onFace(p, f); else if (p.vortex) this.inVortex(p, dt); else this.drift(p, dt, T);
-      p.rot += p.spin * dt; const e = 1 - (1 - f) * (1 - f), size = p.s0 + (p.s1 - p.s0) * e;
+      const e = 1 - (1 - f) * (1 - f), size = p.s0 + (p.s1 - p.s0) * e;
       p.cap = -1; if (real && !p.head) this.touch(p, size, caps);
-      if (relight) { air.addDensity(p.x, p.y, p.z, p.alpha * (1 - f) * (p.ring || p.floor ? .4 : 1) * 1.1); p.shade += (.42 + .58 * air.lightAt(p.x, p.y, p.z) - p.shade) * .3; }
+      if (relight) { air.addDensity(p.x, p.y, p.z, p.alpha * (1 - f) * (p.ring ? .4 : 1) * 1.1); p.shade += (.42 + .58 * air.lightAt(p.x, p.y, p.z) - p.shade) * .3; }
       const i = n * 4, j = n * 3;
       A[i] = p.x; A[i + 1] = p.y; A[i + 2] = p.z; A[i + 3] = size;
-      B[i] = p.alpha * Math.min(1, p.t * 14) * (1 - f) ** (p.ring ? .8 : 1.4); B[i + 1] = p.rot; B[i + 2] = p.near; B[i + 3] = p.shade; C[j] = f; C[j + 1] = p.seed; C[j + 2] = p.cap;
+      B[i] = p.alpha * Math.min(1, p.t * 14) * (1 - f) ** (p.ring ? .8 : 1.4); B[i + 1] = 0; B[i + 2] = p.near; B[i + 3] = p.shade; C[j] = f; C[j + 1] = p.seed; C[j + 2] = p.cap; F[j] = p.vx * STRETCH; F[j + 1] = p.vy * STRETCH; F[j + 2] = p.vz * STRETCH;
       this.p[n++] = p;
     }
     if (relight) air.shade(); for (const r of [...this.rings]) if (r.parts && r.hits > r.parts * .33) this.breakRing(r);
     this.forms(dt); this.p.length = n; this.mesh.geometry.instanceCount = n; this.sheets.update(dt, air, caps, this.groups);
-    for (const [at, k] of [[this.a, 4], [this.b, 4], [this.c, 3]]) { at.clearUpdateRanges(); if (n) { at.addUpdateRange(0, n * k); at.needsUpdate = true; } }
+    for (const [at, k] of [[this.a, 4], [this.b, 4], [this.c, 3], [this.d, 3]]) { at.clearUpdateRanges(); if (n) { at.addUpdateRange(0, n * k); at.needsUpdate = true; } }
   }
 
   // 손가락 마디들. 컨트롤러처럼 손 모양을 모르면 주먹만 한 공 하나로 본다
@@ -158,17 +168,25 @@ export class Smoke {
 
   // 공기에 실려 간다. 입자가 밀고 간 만큼 공기도 끌려가 뒤엉키고 말린다
   drift(p, dt, T) {
-    const air = this.air, w = air.sample(p.x, p.y, p.z, _w), hold = p.floor ? .12 : 1, amp = p.turb * .55 * Math.min(1, p.t * 1.3), q = 1 - Math.exp(-p.drag * dt); ripple(p.x, p.y - T * .1, p.z + T * .02, _n);
-    const dx = (w[0] * hold + _n[0] * amp - p.vx) * q, dy = (w[1] * hold + _n[1] * amp - p.vy) * q, dz = (w[2] * hold + _n[2] * amp - p.vz) * q, k = -SHARE * hold; air.push(p.x, p.y, p.z, dx * k, dy * k, dz * k);
+    const air = this.air, w = air.sample(p.x, p.y, p.z, _w), amp = p.turb * .55 * Math.min(1, p.t * 1.3), q = 1 - Math.exp(-p.drag * dt); ripple(p.x, p.y - T * .1, p.z + T * .02, _n);
+    const dx = (w[0] + _n[0] * amp - p.vx) * q, dy = (w[1] + _n[1] * amp - p.vy) * q, dz = (w[2] + _n[2] * amp - p.vz) * q, k = -SHARE; air.push(p.x, p.y, p.z, dx * k, dy * k, dz * k);
     p.vx += dx; p.vy += dy + p.rise * dt; p.vz += dz; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-    if (p.heavy && this.tray) this.settle(p);
+    if (this.tray && p.vy < 0 && !p.spilled) this.settle(p);
   }
+  // 책상에 닿은 덩이는 깔린 연기에 보태고 스러진다
   settle(p) {
-    const { object: o, w, d } = this.tray; o.worldToLocal(_q.set(p.x, p.y, p.z));
-    const over = Math.abs(_q.x) < w / 2 && Math.abs(_q.z) < d / 2; p.floor = false;
-    if (!over || _q.y > .012 || _q.y < -.08) return;
-    if (!p.landed) { p.landed = true; const a = rnd(0, TAU), s = rnd(.02, .08); p.vx = p.vx * .25 + Math.cos(a) * s; p.vz = p.vz * .25 + Math.sin(a) * s; p.drag = .8; }
-    p.floor = true; p.vy = 0; p.y = o.matrixWorld.elements[13] + .012;
+    const e = this.inv.elements, x = e[0] * p.x + e[4] * p.y + e[8] * p.z + e[12], y = e[1] * p.x + e[5] * p.y + e[9] * p.z + e[13], z = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14]; if (y > .014 || y < -.08) return;
+    const vx = e[0] * p.vx + e[8] * p.vz, vz = e[2] * p.vx + e[10] * p.vz, k = p.heavy ? .3 : .5; if (!p.landed && !this.pool.add(x, z, (p.heavy ? DROP : SPLASH) * Math.min(1.5, p.alpha * 3), vx * k, vz * k)) return;
+    if (!p.landed) { p.landed = true; p.life = Math.min(p.life, p.t + (p.heavy ? .45 : 1.1)); p.rise = 0; const a = rnd(0, TAU), s = p.heavy ? .06 : -p.vy * .5; p.vx = p.vx * .6 + Math.cos(a) * s; p.vz = p.vz * .6 + Math.sin(a) * s; } p.vy = 0; p.y += .014 - y;
+  }
+  // 깔린 연기: 공기와 손에 밀리고, 가장자리에서 넘친 것은 아래로 흘러내린다
+  onDesk(dt, m) {
+    this.inv = _m.copy(m).invert(); const e = m.elements, i = this.inv.elements, U = this.material.uniforms, pool = this.pool, { w, d } = this.tray; U.tray.value.copy(this.inv); U.halfSize.value.set(w / 2, d / 2); pool.mesh.matrix.copy(m); pool.mesh.matrixWorldNeedsUpdate = true;
+    if (this.laid !== this.tray) { this.laid = this.tray; pool.shape((x, z) => Math.abs(x) < w / 2 && Math.abs(z) < d / 2); }
+    const wind = (x, z, o) => { this.air.sample(e[0] * x + e[8] * z + e[12], e[13] + .03, e[2] * x + e[10] * z + e[14], _w); o[0] = i[0] * _w[0] + i[8] * _w[2]; o[1] = i[2] * _w[0] + i[10] * _w[2]; };
+    const hands = pool.total > 1e-6 ? this.caps.map((c) => { _q.set((c.ax + c.bx) / 2, Math.min(c.ay, c.by), (c.az + c.bz) / 2).applyMatrix4(this.inv); return { x: _q.x, y: _q.y, z: _q.z, r: Math.max(c.ra, .012) + .012, vx: i[0] * c.vx + i[8] * c.vz, vz: i[2] * c.vx + i[10] * c.vz }; }) : []; pool.update(dt, wind, hands);
+    this.over = (this.over ?? 0) + pool.spill.reduce((s, q) => s + q.vol, 0); const best = pool.spill.reduce((a, q) => (!a || q.vol * rnd(.3, 1) > a.vol * .6 ? q : a), null);
+    if (best && this.over > DROP * .7) { this.over = Math.min(DROP * 3, this.over - DROP * .7); const L = Math.hypot(best.vx, best.vz) || 1; _u.set(best.x + best.vx / L * .025 + rnd(-.02, .02), .004, best.z + best.vz / L * .025 + rnd(-.02, .02)).applyMatrix4(m); const vx = best.vx * .8, vz = best.vz * .8; _v.set(e[0] * vx + e[8] * vz, -.03, e[2] * vx + e[10] * vz); this.spawn(_u, _v, { life: rnd(1.6, 2.4), s0: .018, s1: rnd(.05, .08), alpha: .3, rise: -.6, drag: 1.4, turb: .05, spilled: true, landed: true }); }
   }
 
   moveRings(dt, movers) {
@@ -209,7 +227,7 @@ export class Smoke {
   inBall(p) { const b = p.ball, r = (.018 + .02 * Math.min(1, b.age)) * (b.to ? Math.max(.1, 1 - b.pull) : 1); p.x = b.pos.x + p.ox * r; p.y = b.pos.y + p.oy * r; p.z = b.pos.z + p.oz * r; }
   onFace(p, f) { const h = p.head; _q.set(p.side * .007 * f + p.jx, .036 * f, -.022 - Math.sin(f * Math.PI) * .028 + p.jz).applyQuaternion(h.quat).add(h.mouth); p.x = _q.x; p.y = _q.y; p.z = _q.z; }
 
-  // 고리, 덩어리, 소용돌이, 입에서 코로 흐르는 연기의 막
+  // 고리와 입에서 코로 흐르는 연기의 막
   forms(dt) {
     const sh = this.sheets, T = this.time;
     for (const r of this.rings) { // 안쪽 관과, 그 둘레를 말고 도는 옅은 겉막
@@ -218,8 +236,6 @@ export class Smoke {
         const a = i / N * TAU, b = l / (part ? 8 : 6) * TAU + r.age * 2 + part * a, wob = 1 + r.age * .028 * Math.sin(a * 3 + r.seed + r.age) + r.age * .02 * Math.sin(a * 5 - r.age * 1.7), q = tube * (1 + (part ? .35 : .2) * Math.sin(a * 4 + b + r.seed)); shape(a, r.heartK, _s);
         const o = r.radius * wob + Math.cos(b) * q, f = Math.sin(b) * q - (part ? tube * .4 : 0) + r.age * .003 * Math.sin(a * 2 + r.seed); p.x = r.pos.x + (r.right.x * _s[0] + r.up.x * _s[1]) * o + r.dir.x * f; p.y = r.pos.y + (r.right.y * _s[0] + r.up.y * _s[1]) * o + r.dir.y * f; p.z = r.pos.z + (r.right.z * _s[0] + r.up.z * _s[1]) * o + r.dir.z * f; }, { closed: true }); });
     }
-    for (const b of this.balls) for (let part = 0; part < 3; part++) { const R = (.014 + .02 * Math.min(1, b.age)) * (b.to ? Math.max(.08, 1 - b.pull) : 1) * (1 - part * .22), fade = Math.min(1, b.age * 9) * (b.to ? 1 : (1 - b.age / b.life) ** .8) * b.dense; sh.shape(b, part, 11, 12, (i) => 2.4e-5 * fade * (.25 + Math.sin(i / 10 * Math.PI)), (i, l, p) => { const u = i / 10 * Math.PI, a = l / 12 * TAU + u * 1.3 + T * (part ? -.5 : .3), su = Math.sin(u), w = R * (1 + su * (.2 * Math.sin(a * 2 + u * 3 + T * 1.3) + .1 * Math.sin(a * 3 - T + part * 2))); _q.set(su * Math.cos(a) * w, Math.cos(u) * w * .85, su * Math.sin(a) * w); ripple((_q.x + (p.dx ?? 0)) * 1.8 + part * .035, (_q.y + (p.dy ?? 0)) * 1.8 - T * .05, (_q.z + (p.dz ?? 0)) * 1.8, _n); const g = .02 * dt, z = b.to ? Math.max(0, 1 - b.pull) : 1; p.dx = (p.dx ?? 0) + _n[0] * g; p.dy = (p.dy ?? 0) + _n[1] * g; p.dz = (p.dz ?? 0) + _n[2] * g; p.x = b.pos.x + _q.x + p.dx * z; p.y = b.pos.y + _q.y + p.dy * z; p.z = b.pos.z + _q.z + p.dz * z; }, { scroll: T * .03 }); }
-    for (const v of this.vortices) for (let part = 0; part < 2; part++) { const H = .34 * (1 - Math.exp(-v.age * 1.8)), fade = Math.min(1, v.age * 3) * Math.min(1, Math.max(0, 3.6 - v.age)); sh.shape(v, part, 16, 10, (i) => 6e-5 * fade * (1 - i / 17), (i, l, p) => { const h = i / 15 * H, a = l / 10 * TAU + h * 26 + v.age * (part ? 8 : 6), w = (.007 + h * .17) * (part ? .5 : 1) * (1 + .28 * Math.sin(a * 2 - v.age * 11) + .1 * Math.sin(a * 3 + h * 30)), sway = Math.sin(v.age * 2 + h * 9) * h * .06; ripple(v.x + h * .2, h * 1.2 - v.age * .22, part * .2, _n); const g = h * .16; p.x = v.x + Math.cos(a) * w + sway + _n[0] * g; p.z = v.z + Math.sin(a) * w + _n[2] * g; p.y = v.y + .008 + h; }, { scroll: -v.age * .35 }); }
     let face = null, n = 0; for (const p of this.p) if (p.head) { face = p.head; n++; } if (face && n > 4) for (const side of [-1, 1]) sh.shape(face, side, 9, 6, 1.1e-5 * Math.min(1, n / 20), (i, l, p) => { const f = i / 8, a = l / 6 * TAU, w = .0045 * (1 + .3 * Math.sin(f * 7 - T * 9 + side)); _q.set(side * .007 * f + Math.cos(a) * w * 1.3, .036 * f, -.022 - Math.sin(f * Math.PI) * .028 + Math.sin(a) * w * .6).applyQuaternion(face.quat).add(face.mouth); p.x = _q.x; p.y = _q.y; p.z = _q.z; }, { scroll: -T * .5 });
   }
 
@@ -227,14 +243,14 @@ export class Smoke {
     if (this.vortices.length) return;
     for (const m of movers) {
       if (m.vel.y < .35) continue; this.tray.object.worldToLocal(_q.copy(m.pos)); if (_q.y > .22 || _q.y < -.03) continue;
-      const near = this.p.filter((p) => p.floor && Math.hypot(p.x - m.pos.x, p.z - m.pos.z) < .26); if (near.length < 10) continue;
+      const { x, z } = _q; if (this.pool.around(x, z, .26) < SWIRL) continue; this.pool.take(x, z, .26, .75);
       const v = { x: m.pos.x, z: m.pos.z, y: this.tray.object.matrixWorld.elements[13], age: 0 }; this.vortices.push(v);
-      near.forEach((p, i) => { p.vortex = v; p.floor = false; p.ang = Math.atan2(p.z - v.z, p.x - v.x); p.h = -i / near.length * .3; p.dist = Math.hypot(p.x - v.x, p.z - v.z); p.t = Math.min(p.t, 1.4); p.life = 5; p.s1 = Math.min(p.s1, .05); });
+      for (let i = 0; i < 90; i++) this.spawn(m.pos, _v.set(0, 0, 0), { vortex: v, ang: rnd(0, TAU), dist: rnd(.03, .2), h: -i / 90 * .34, life: 4.4, s0: .02, s1: .042, alpha: .34, rise: .03, drag: 1.1, turb: .06 });
       return;
     }
   }
   inVortex(p, dt) {
-    const v = p.vortex; if (v.age > 3.4) { p.vortex = null; p.heavy = false; p.rise = .03; p.vx = p.vy = p.vz = 0; return; }
+    const v = p.vortex; if (v.age > 3.4) { p.vortex = null; p.vx = p.vy = p.vz = 0; return; }
     p.h += dt * .2; const h = Math.max(0, p.h), want = .008 + h * .16; p.dist += (want - p.dist) * Math.min(1, dt * 4); p.ang += dt * (11 - h * 14);
     const sway = Math.sin(v.age * 2 + h * 9) * h * .06; p.x = v.x + Math.cos(p.ang) * p.dist + sway; p.z = v.z + Math.sin(p.ang) * p.dist; p.y = v.y + .012 + h;
   }

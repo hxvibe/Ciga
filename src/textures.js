@@ -30,7 +30,24 @@ function tileNoise(seed) {
   return (u, v, fx, fy) => { let s = 0, amp = .5; for (let o = 0; o < 4; o++, amp *= .5) { const w = fx << o, h = fy << o, x = ((u % 1 + 1) % 1) * w, y = ((v % 1 + 1) % 1) * h, i = x | 0, j = y | 0; let a = x - i, b = y - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); s += amp * ((at(i, j, w, h, o) * (1 - a) + at(i + 1, j, w, h, o) * a) * (1 - b) + (at(i, j + 1, w, h, o) * (1 - a) + at(i + 1, j + 1, w, h, o) * a) * b); } return s / .9375; };
 }
 
+// 이음매 없는 삼차원 잡음 두 겹. r: 뭉게뭉게한 큰 덩어리, g: 가는 결. 연기의 속을 파내는 데 쓴다
+let volume = null;
+function noise3() {
+  if (volume) return volume; const N = 48, D = new Uint8Array(N * N * N * 4), R = new Float32Array(4096); let q = 4711; for (let i = 0; i < 4096; i++) R[i] = (q = (q * 16807) % 2147483647) / 2147483647;
+  const grid = (F, o) => { // 한 겹: 칸 수 F인 격자를 부드럽게 잇는다
+    const out = new Float32Array(N * N * N), at = (x, y, z) => R[((x % F) * 73 + (y % F) * 419 + (z % F) * 1031 + o * 257) & 4095], ax = Array.from({ length: N }, (_, i) => { const x = i / N * F, k = Math.floor(x), f = x - k; return [k, f * f * (3 - 2 * f)]; });
+    for (let z = 0, n = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, n++) { const [i, a] = ax[x], [j, b] = ax[y], [k, c] = ax[z], m = (u, v, t) => u + (v - u) * t; out[n] = m(m(m(at(i, j, k), at(i + 1, j, k), a), m(at(i, j + 1, k), at(i + 1, j + 1, k), a), b), m(m(at(i, j, k + 1), at(i + 1, j, k + 1), a), m(at(i, j + 1, k + 1), at(i + 1, j + 1, k + 1), a), b), c); }
+    return out;
+  };
+  const A = grid(4, 1), B = grid(8, 2), C = grid(16, 3), E = grid(6, 4), F = grid(12, 5), G = grid(24, 6), big = new Float32Array(N * N * N), fine = new Float32Array(N * N * N), ridge = (v) => 1 - Math.abs(v * 2 - 1);
+  for (let i = 0; i < big.length; i++) { big[i] = A[i] * .55 + B[i] * .3 + C[i] * .15; fine[i] = ridge(E[i]) * .5 + ridge(F[i]) * .32 + G[i] * .18; }
+  const W = [grid(4, 7), grid(4, 8), grid(4, 9)], k = N * .2, read = (a, x, y, z) => { const i = Math.floor(x), j = Math.floor(y), l = Math.floor(z), u = x - i, v = y - j, w = z - l, q = (n) => ((n % N) + N) % N, i1 = q(i + 1), i0 = q(i), j0 = q(j) * N, j1 = q(j + 1) * N, l0 = q(l) * N * N, l1 = q(l + 1) * N * N; return ((a[i0 + j0 + l0] * (1 - u) + a[i1 + j0 + l0] * u) * (1 - v) + (a[i0 + j1 + l0] * (1 - u) + a[i1 + j1 + l0] * u) * v) * (1 - w) + ((a[i0 + j0 + l1] * (1 - u) + a[i1 + j0 + l1] * u) * (1 - v) + (a[i0 + j1 + l1] * (1 - u) + a[i1 + j1 + l1] * u) * v) * w; };
+  for (let z = 0, n = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, n++) { const p = x + (W[0][n] - .5) * k, q = y + (W[1][n] - .5) * k, r = z + (W[2][n] - .5) * k; D[n * 4] = 255 * read(big, p, q, r); D[n * 4 + 1] = 255 * read(fine, p, q, r); D[n * 4 + 3] = 255; } // 한 번 비틀어 말린 모양을 만든다
+  volume = new THREE.Data3DTexture(D, N, N, N); volume.wrapS = volume.wrapT = volume.wrapR = THREE.RepeatWrapping; volume.minFilter = volume.magFilter = THREE.LinearFilter; volume.unpackAlignment = 1; volume.needsUpdate = true; return volume;
+}
+
 export const tex = {
+  noise3,
   paper: () => canvasTexture(64, 256, (g, w, h) => {
     g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 6) { g.fillStyle = 'rgba(150,140,120,.13)'; g.fillRect(0, y, w, 1); }
@@ -86,16 +103,6 @@ export const tex = {
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.3, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   }),
-  // 연기 한 덩이. rg: 울퉁불퉁한 겉면의 방향, b: 잔결, a: 가운데가 진한 정도
-  puff: () => {
-    const N = 128, data = new Uint8Array(N * N * 4), f = tileNoise(5), g = tileNoise(9), H = (x, y) => f(x / N, y / N, 4, 4);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const u = (x + .5) / N * 2 - 1, v = (y + .5) / N * 2 - 1, r2 = u * u + v * v, h = H(x, y), k = (y * N + x) * 4, fall = Math.max(0, 1 - r2);
-      data[k] = 128 + 127 * Math.max(-1, Math.min(1, u * .75 - (H(x + 2, y) - H(x - 2, y)) * 2.2)); data[k + 1] = 128 + 127 * Math.max(-1, Math.min(1, v * .75 - (H(x, y + 2) - H(x, y - 2)) * 2.2));
-      data[k + 2] = 255 * g(x / N, y / N, 6, 4); data[k + 3] = 255 * Math.max(0, Math.min(1, fall * fall * (.35 + 1.25 * h)));
-    }
-    return dataTexture(data, N, N);
-  },
   // 막에 새겨지는 가는 결: 가로로 촘촘하고 세로(흐름 방향)로 길다. 이음매 없이 되풀이된다
   grain: () => {
     const W = 256, H = 128, data = new Uint8Array(W * H * 4), a = tileNoise(3), b = tileNoise(11);

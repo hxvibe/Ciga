@@ -1,4 +1,4 @@
-// 연기 막의 생김새를 화면 점으로 잰다
+// 연기 가닥의 생김새를 화면 점으로 잰다
 import { check, finish, chromium, GL, url } from './_lib.mjs';
 const b = await chromium.launch({ args: GL }), p = await b.newPage({ viewport: { width: 400, height: 400 } }), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await p.route('**/look.html', (r) => r.fulfill({ contentType: 'text/html', body: `<script type="module">
@@ -16,7 +16,7 @@ window.look = ({ R = .04, handZ = null }) => {
 }; </script>` }));
 await p.goto(await url('/look.html')); await p.waitForFunction(() => window.look); const look = (o) => p.evaluate((o) => window.look(o), o);
 const a = await look({}), wide = await look({ R: .06 }), behind = await look({ handZ: .15 }), front = await look({ handZ: -.15 }), J = JSON.stringify;
-check('막은 가장자리가 가운데보다 뚜렷하게 밝다', a.mid > 8 && a.edge > a.mid * 1.5, J(a));
+check('가장자리가 선으로 끝나지 않고 가운데에서 바깥으로 옅어진다', a.mid > 8 && a.side < a.mid && a.edge < a.mid * .4, J(a));
 check('같은 양이 넓게 퍼지면 옅어진다', wide.mid < a.mid * .9, J([a, wide]));
 check('손가락 뒤의 연기는 가려진다', behind.mid < 2 && Math.abs(behind.side - a.side) < 3, J([a, behind]));
 check('손가락 앞의 연기는 그대로 보인다', Math.abs(front.mid - a.mid) < 3, J([a, front]));

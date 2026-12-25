@@ -2,7 +2,7 @@ import { check, finish } from './_lib.mjs';
 import { start } from './_harness.mjs';
 import { breathTools } from './_breath.mjs';
 const { run, errors, shot } = await start({ mode: 'vr', shelf: false }); await breathTools(run);
-check('진짜 마이크 소리로 "후-" 불면 연기가 나온다', await run(async () => { await G.fill(); const n = __ciga.smoke.p.length; await G.blow(1, .25); return __ciga.smoke.p.length > n + 20 && __ciga.lungs.amount < .8; }));
+check('진짜 마이크 소리로 "후-" 불면 연기가 나온다', await run(async () => { await G.fill(); const n = __ciga.smoke.p.length; await G.blow(1, .25); window.puffed = [n, __ciga.smoke.p.length, __ciga.lungs.amount, __ciga.smoke.ease]; return __ciga.smoke.p.length > n + 40 * __ciga.smoke.ease ** 2 && __ciga.lungs.amount < .8; }), await run(() => JSON.stringify(window.puffed)));
 await run(async () => { const { TRICKS } = await import('/src/tricks.js'); G.card = (id) => { __ciga.station.trick = TRICKS.findIndex((t) => t.id === id); }; });
 check('진짜 마이크 소리로 "훅" 끊으면 도넛이 되고 안내판에 적힌다', await run(async () => { let n = 0; for (const [sec, v] of [[.15, .3], [.25, .15], [.35, .5]]) { await G.until(() => !__ciga.ctx.detector.blowing, 3); await G.fill(); __ciga.smoke.rings.length = 0; await G.blow(sec, v); await G.frame(4); n += __ciga.smoke.rings.length === 1 && !__ciga.smoke.rings[0].small && __ciga.smoking.gauge().note.includes('도넛'); } return n === 3; }), await run(() => __ciga.smoking.gauge().note)); await shot('gauge');
 check('짧게 세 번 끊으면 도넛 세 개', await run(async () => { await G.fill(); __ciga.smoke.rings.length = 0; for (let i = 0; i < 3; i++) await G.breath(.12, .5); return __ciga.smoke.rings.length === 3; }), await run(() => __ciga.smoke.rings.length)); await shot('rings');

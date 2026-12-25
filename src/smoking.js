@@ -56,15 +56,16 @@ export function createSmoking(ctx, hold) {
   const geo = new THREE.DodecahedronGeometry(1, 0);
   function fallAsh(it) {
     it.world(it.tip, a); const n = clamp(Math.round(it.comb.ash / 4), 1, 7), r = it.r; it.dropAsh(); if (bits.length > 40) bits.shift().mesh.removeFromParent();
-    for (let i = 0; i < n; i++) { const mesh = new THREE.Mesh(geo, M.ash); mesh.scale.set(r * (.4 + Math.random() * .4), r * (.3 + Math.random() * .3), r * (.4 + Math.random() * .5)); mesh.position.copy(a).add(b.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(.008)); scene.add(mesh); bits.push({ mesh, vel: V((Math.random() - .5) * .1, 0, (Math.random() - .5) * .1), t: 0, down: false }); }
+    for (let i = 0; i < n; i++) { const mesh = new THREE.Mesh(geo, M.ash); mesh.scale.set(r * (.4 + Math.random() * .4), r * (.3 + Math.random() * .3), r * (.4 + Math.random() * .5)); mesh.position.copy(a).add(b.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(.008)); scene.add(mesh); bits.push({ mesh, floor: (ctx.physics.below(a.x, a.y, a.z) ?? 0) + .001, vel: V((Math.random() - .5) * .1, 0, (Math.random() - .5) * .1).addScaledVector(it.tipVel ?? V(), .5), t: 0, down: false }); }
   }
   ctx.clearAsh = () => { for (const s of bits) s.mesh.removeFromParent(); bits = []; };
   function moveAsh(dt) {
     bits = bits.filter((s) => {
       s.t += dt; if (s.down) { if (s.t > 25) { s.mesh.removeFromParent(); return false; } return true; }
-      s.vel.y -= 5 * dt; s.mesh.position.addScaledVector(s.vel, dt); s.mesh.rotation.x += dt * 5; station.worldToLocal(a.copy(s.mesh.position)); const r = Math.hypot(a.x - ASH.pos.x, a.z - ASH.pos.z);
+      s.vel.y -= 9.8 * dt; s.vel.multiplyScalar(Math.exp(-(.8 + 5 * s.vel.length()) * dt)); s.mesh.position.addScaledVector(s.vel, dt); // 가벼운 재는 공기에 걸려 천천히 떨어진다
+      s.mesh.rotation.x += dt * 5; station.worldToLocal(a.copy(s.mesh.position)); const r = Math.hypot(a.x - ASH.pos.x, a.z - ASH.pos.z);
       if (r < .05 && a.y < ASH.floor + .004 && a.y > -.1) { station.setAsh(station.ashAmount + .008); s.mesh.removeFromParent(); return false; }
-      const over = Math.abs(a.x) < TRAY.w / 2 && Math.abs(a.z) < TRAY.d / 2 && a.y > -.1; if (over ? a.y < .001 : s.mesh.position.y < .001) { s.down = true; s.t = 0; if (over) station.attach(s.mesh); } return true;
+      const over = Math.abs(a.x) < TRAY.w / 2 && Math.abs(a.z) < TRAY.d / 2 && a.y > -.1; if (over ? a.y < .001 : s.mesh.position.y < s.floor) { s.down = true; s.t = 0; if (over) station.attach(s.mesh); } return true;
     });
   }
 
@@ -101,15 +102,9 @@ export function createSmoking(ctx, hold) {
     if (out.pulse) { const s = pulseStyle({ ...out.pulse, want: want(), big: smoke.rings.some((r) => !r.small && r.age < 4) }); self.lastPulse = s; if (s === 'ghost') smoke.addBall(c, a, k); else smoke.addRing(c, a, { k, small: s === 'smallRing' }); }
     if (out.emit > 0) {
       strength += (out.speed - strength) * Math.min(1, dt * 10); self.style = out.leak ? 'leak' : exhaleStyle({ strength, pitchDeg: pitch, aimsAtTray: aims(), want: want() });
-      acc += out.emit * 95 * k.vol * (out.leak ? .3 : self.style === 'waterfall' ? .7 : 1); while (acc >= 1) { acc--; puff(self.style); } film(dt, self.style);
+      acc += out.emit * 95 * k.vol * (out.leak ? .3 : 1.1) * smoke.ease; while (acc >= 1) { acc--; puff(self.style); }
     } else strength = 0;
     setLoop('exhale', out.emit > 0 && lungs.mode === 'auto' ? .12 : 0);
-  }
-  // 입이나 코에서 나오는 얇은 막. 새어 나오는 연기는 입자로만 그린다
-  function film(dt, style) {
-    const f = Math.max(.15, strength), sheets = smoke.sheets; if (style === 'plain') return sheets.blow('mouth', c, a, k, f, 1, dt); if (style === 'waterfall') return sheets.blow('pour', c, a, k, f, 1, dt, { to: aim }); if (style === 'leak') return;
-    for (const s of [-1, 1]) { d.copy(head.mouth).addScaledVector(up, .028).addScaledVector(head.fwd, .012).addScaledVector(side, s * .008); b.copy(head.fwd).multiplyScalar(.45).addScaledVector(up, -.8).addScaledVector(side, s * .28).normalize(); sheets.blow(s < 0 ? 'noseL' : 'noseR', d, b, k, f * .8, .45, dt); }
-    if (style !== 'nose') for (const s of [-1, 1]) { d.copy(c).addScaledVector(side, s * .02); b.copy(a).multiplyScalar(.55).addScaledVector(side, s * .85).addScaledVector(up, .1).normalize(); sheets.blow(s < 0 ? 'sideL' : 'sideR', d, b, k, f, .6, dt); }
   }
   function puff(style) {
     const f = Math.max(.15, strength), j = Math.random() * .02, s = Math.random() < .5 ? 1 : -1;
